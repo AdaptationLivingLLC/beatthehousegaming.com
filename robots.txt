@@ -1,6 +1,6 @@
 # ===================================================================
 # beatthehousegaming.com — robots.txt
-# Last updated: 2026-04-10
+# Last updated: 2026-08-14
 # ===================================================================
 
 # --- All well-behaved crawlers (Googlebot, Bingbot, etc.) ----------
@@ -28,10 +28,9 @@ Disallow: /node_modules/
 # Google must be able to crawl it to discover the redirect and de-index the old URL.
 Disallow: /ls2025-legal-privacy.html
 
-# NOTE: access_bthg.html, app.html, and beyond-luck.html are NOT
-# disallowed here. They carry <meta name="robots" content="noindex">
-# tags, which only work if crawlers can actually reach the page.
-# Disallowing + noindex = Google can't see the noindex = may index anyway.
+# NOTE: access_bthg.html, app.html, beyond-luck.html, cleanup.html, and
+# BTHG-PROOF-BOOK-KDP.pdf are intentionally crawlable so search engines can
+# see their noindex directives in HTML or X-Robots-Tag response headers.
 
 # --- AI training crawlers — block to protect intellectual property --
 # OpenAI web crawler (trains GPT models)
