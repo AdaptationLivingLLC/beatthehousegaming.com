@@ -1,18 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 
   <url>
     <loc>https://beatthehousegaming.com/</loc>
-    <lastmod>2026-04-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
+    <lastmod>2026-08-14</lastmod>
+    <image:image>
+      <image:loc>https://beatthehousegaming.com/images/bthg-hero-final.jpg</image:loc>
+      <image:title>Roulette Breaker by Beat The House Gaming</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://beatthehousegaming.com/images/bthg-book-3d-v2.png</image:loc>
+      <image:title>Beyond Luck by Brandon Bible</image:title>
+    </image:image>
   </url>
 
   <url>
     <loc>https://beatthehousegaming.com/legal.html</loc>
-    <lastmod>2026-04-10</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
+    <lastmod>2026-08-14</lastmod>
   </url>
 
 </urlset>

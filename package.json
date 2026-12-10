@@ -6,6 +6,8 @@
   "description": "Beat The House Gaming (BTHG) — Roulette Breaker, the physics-based roulette analytics app, plus marketing site and serverless backend.",
   "scripts": {
     "dev": "vercel dev",
+    "check:seo": "node scripts/check-seo.mjs",
+    "verify": "npm run check:seo && npm test",
     "migrate": "node scripts/migrate.mjs",
     "test": "node tests/test-all.cjs && node tests/test-machine-profile.mjs && node tests/test-trinity.mjs && node tests/test-series-fixes.mjs && node tests/test-series-persistence.mjs && node tests/test-pattern-engine.mjs && node tests/test-ui-shell.mjs && node tests/test-intel-feed.mjs && node tests/test-bankroll-reco.mjs && node tests/test-wheel-verifier.mjs && node tests/test-table-theme.mjs && node tests/test-cycle-watch.mjs && node tests/test-timing-engine.mjs && node tests/test-sector-logger.mjs && node tests/test-sector-tap.mjs && node tests/test-wins-bucket.mjs && node tests/test-live-betting.mjs",
     "simulate": "node tests/simulate-trinity.mjs"
