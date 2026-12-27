@@ -6,8 +6,8 @@ Brandon Bible is a U.S. veteran, published author, and founder of Adaptation Liv
 
 ## Product
 
-- [Roulette Breaker — Professional Roulette Analytics](https://beatthehousegaming.com/): Physics-based roulette analytics with Trinity betting system, wheel calibration, prediction engine, and bankroll tracking. Lifetime access $24.99.
-- [Get Lifetime Access](https://beatthehousegaming.com/bthg-order.html): One-time $24.99 purchase for lifetime access to Roulette Breaker. Instant delivery via Stripe checkout.
+- [Roulette Breaker — Professional Roulette Analytics](https://beatthehousegaming.com/): Physics-based roulette analytics with Trinity betting system, wheel calibration, prediction engine, and bankroll tracking. 3 days free, then $44.79 USD per month.
+- [Membership and billing](https://beatthehousegaming.com/billing.html) — $39.99 + $4.80 service fee per month after a 3-day trial. Cancel through Stripe.
 
 ## Book
 
@@ -27,4 +27,4 @@ Beat The House Gaming (BTHG) is the original flagship product brand of Adaptatio
 
 - A professional analytics tool built on 1,000+ hours of physics research
 - A book that explains the methodology transparently
-- A single lifetime purchase with no subscription, no upsells, and no gambling affiliate monetization
+- Beat The House Gaming (BTHG) is an Adaptation Living LLC company. Adaptation Living LLC is the creator of Adaptive AI.

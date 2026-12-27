@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b0b0c">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,follow">
+  <title>Membership &amp; billing | Beat The House Gaming</title>
+  <link rel="icon" href="/images/bthg-favicon.jpg">
+  <link rel="stylesheet" href="/css/billing.css">
+  <script src="/js/billing.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><span aria-hidden="true">♛</span> Beat The House Gaming</a>
+  <a href="/app.html">Open app <span aria-hidden="true">↗</span></a>
+</header>
+<main>
+  <section class="identity">
+    <img src="/images/bthg-logo-gold.png" alt="Beat The House Gaming" width="310" height="295">
+    <div>
+      <p class="label">Web membership</p>
+      <h1>Roulette Breaker</h1>
+      <p class="subtitle">Wheel calibration, session history and bankroll tracking in one browser app.</p>
+    </div>
+  </section>
+  <section class="ticket" aria-label="Membership and payments">
+    <div id="offer">
+      <p class="label">Upcoming monthly plan</p>
+      <h2>3 days free</h2>
+      <p class="summary">Then <strong>$44.79 USD per month</strong> until canceled.</p>
+      <dl>
+        <div><dt>Membership</dt><dd>$39.99</dd></div>
+        <div><dt>Service fee (12%)</dt><dd>$4.80</dd></div>
+        <div class="total"><dt>Due today</dt><dd>$0.00</dd></div>
+      </dl>
+      <p class="fine">The monthly service fee covers business expenses, including tax costs. New signups will require a payment method. Cancel before the trial ends to avoid the first charge.</p>
+      <a class="button primary" id="checkout" href="/app.html">Open Roulette Breaker</a>
+    </div>
+    <div id="confirmed" hidden>
+      <p class="label">Your membership</p>
+      <h2 id="status" tabindex="-1">Confirming access…</h2>
+      <p class="summary" id="status-body" role="status"></p>
+      <div id="access" hidden>
+        <label for="member-key">Your private access key</label>
+        <input id="member-key" readonly>
+        <button class="button" id="copy" type="button">Copy access key</button>
+        <p class="fine">Save this key to use Roulette Breaker on another device. Keep it private.</p>
+        <a class="button primary" href="/app.html">Launch Roulette Breaker ↗</a>
+      </div>
+      <button class="button" hidden id="retry" type="button">Check again</button>
+    </div>
+    <div class="manage">
+      <h3>Manage billing</h3>
+      <p>Use your checkout email to update your payment method, view invoices or cancel your subscription.</p>
+      <a class="button" href="https://billing.stripe.com/p/login/fZucN41QZdft6fsb91ao800" id="manage">Open Stripe billing portal <span aria-hidden="true">↗</span></a>
+    </div>
+    <p class="secure"><svg width="13" height="15" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="7" width="12" height="9" rx="2"/><path d="M4 7V5a4 4 0 0 1 8 0v2M8 10v3"/></svg> Stripe processes payments for Adaptive AI LLC</p>
+  </section>
+</main>
+<footer>
+  <p>Beat The House Gaming (BTHG) is an Adaptation Living LLC company. Adaptation Living LLC is the creator of Adaptive AI.</p>
+  <nav><a href="/legal.html#app-terms">Terms</a><a href="/legal.html#privacy">Privacy</a><a href="mailto:info@adaptationliving.com">Contact support</a></nav>
+</footer>
+</body>
+</html>
