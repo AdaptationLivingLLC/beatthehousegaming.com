@@ -325,3 +325,52 @@ test('site analytics count page views and milestones, skip bots, and report ever
   assert.equal(events.find(e => e.label === 'membership_linked').n, 1);
   assert.equal((await detail('event', 'login')).body.total, 1);
 });
+
+test('the old lifetime-key webhook gives a key only for a paid one-time purchase', async () => {
+  const { default: Stripe } = await import('stripe');
+  process.env.STRIPE_SECRET_KEY = 'sk_test_not_real'; process.env.STRIPE_WEBHOOK_SECRET = 'whsec_legacy_test';
+  process.env.BTHG_AI_PAYMENT_LINK_ID = 'plink_ai_pack';
+  const { default: legacy } = await import('../api/stripe-webhook.js');
+  const send = async (object) => {
+    const payload = JSON.stringify({ id: 'evt_' + object.id, object: 'event', type: 'checkout.session.completed', data: { object } });
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret: 'whsec_legacy_test' });
+    const res = { statusCode: 200, body: null, setHeader() {}, status(c) { this.statusCode = c; return this; }, json(d) { this.body = d; return this; }, end() { return this; } };
+    const req = { method: 'POST', headers: { 'stripe-signature': signature }, async *[Symbol.asyncIterator]() { yield Buffer.from(payload); } };
+    await legacy(req, res);
+    return res;
+  };
+  const keysFor = async (id) => (await pg.query('SELECT 1 FROM access_keys WHERE stripe_session_id = $1', [id])).rows.length;
+  const base = { customer_details: { email: 'buyer@example.com' }, amount_total: 4479, currency: 'usd' };
+  const before = mail.length;
+  // Membership trial sign-up, account checkout, the AI pack and an unpaid session: no key, no email.
+  for (const s of [
+    { id: 'cs_sub', mode: 'subscription', payment_status: 'no_payment_required' },
+    { id: 'cs_sub_paid', mode: 'subscription', payment_status: 'paid' },
+    { id: 'cs_acct', mode: 'payment', payment_status: 'paid', client_reference_id: 'u_' + 'a'.repeat(24) },
+    { id: 'cs_ai', mode: 'payment', payment_status: 'paid', payment_link: 'plink_ai_pack' },
+    { id: 'cs_unpaid', mode: 'payment', payment_status: 'unpaid' },
+  ]) {
+    const r = await send({ ...base, ...s });
+    assert.equal(r.statusCode, 200, s.id); assert.equal(r.body.handled, false, s.id); assert.equal(await keysFor(s.id), 0, s.id);
+  }
+  assert.equal(mail.length, before);
+  // The lifetime product itself still works, once.
+  assert.equal((await send({ ...base, id: 'cs_life', mode: 'payment', payment_status: 'paid', payment_link: 'plink_lifetime' })).body.handled, 'key_issued');
+  assert.equal((await send({ ...base, id: 'cs_life', mode: 'payment', payment_status: 'paid', payment_link: 'plink_lifetime' })).body.handled, 'duplicate');
+  assert.equal(await keysFor('cs_life'), 1);
+});
+
+test('admin sign-in locks after 5 wrong passwords, and the lock is kept in the database', async () => {
+  const { default: adminLogin } = await import('../api/admin/login.js');
+  const { hashPassword } = await import('../lib/security.js');
+  process.env.BTHG_ADMIN_PASSWORD_HASH = hashPassword('the admin password');
+  await pg.query(`DELETE FROM login_attempts WHERE endpoint = 'admin'`);
+  const attempt = (pw, ip) => call(adminLogin, { body: { password: pw }, headers: { 'x-forwarded-for': ip } });
+  assert.ok((await attempt('the admin password', '198.51.100.60')).body.token);
+  for (let i = 0; i < 5; i++) assert.equal((await attempt('wrong ' + i, '198.51.100.61')).status, 401);
+  // Simulate a fresh server instance: the in-memory counter is gone, the database still refuses.
+  assert.equal((await pg.query(`SELECT COUNT(*) AS n FROM login_attempts WHERE endpoint = 'admin' AND NOT success`)).rows[0].n >= 5, true);
+  await pg.query(`UPDATE login_attempts SET ip_address = '198.51.100.62' WHERE endpoint = 'admin' AND NOT success`);
+  assert.equal((await attempt('the admin password', '198.51.100.62')).status, 429);   // right password, still locked
+  assert.ok((await attempt('the admin password', '198.51.100.63')).body.token);        // another address is not locked out
+});

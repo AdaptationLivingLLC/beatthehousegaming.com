@@ -55,6 +55,17 @@ export default async function handler(req, res) {
 
     const session = event.data.object;
     const sessionId = session.id;
+
+    // A lifetime key is issued only for a paid one-time purchase of the
+    // lifetime product. Membership sign-ups (subscriptions, including
+    // free trials), checkouts started from a signed-in account, and the
+    // AI add-on pack are handled elsewhere and must never produce a key.
+    const aiLink = process.env.BTHG_AI_PAYMENT_LINK_ID?.trim();
+    const fromAccount = typeof session.client_reference_id === 'string' && /^u_[a-f0-9]{24}$/.test(session.client_reference_id);
+    if (session.mode !== 'payment' || session.payment_status !== 'paid' || fromAccount ||
+        (aiLink && session.payment_link === aiLink)) {
+      return res.status(200).json({ received: true, handled: false });
+    }
     const customerEmail = session.customer_details?.email || session.customer_email;
 
     if (!customerEmail) {
