@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="referrer" content="same-origin">
+  <meta name="robots" content="noindex,follow">
+  <title>Sign in | Roulette Breaker</title>
+  <link rel="icon" href="/images/bthg-favicon.jpg">
+  <link rel="stylesheet" href="/css/login.css">
+  <script src="/js/login.js" defer></script>
+</head>
+<body>
+<header class="lg-top">
+  <a class="lg-brand" href="/">Beat The House Gaming</a>
+  <a class="lg-top-link" href="/billing.html">Membership</a>
+</header>
+
+<main class="lg-main">
+  <section class="lg-intro">
+    <p class="lg-eyebrow">Roulette Breaker</p>
+    <h1>Your tables, on every device.</h1>
+    <p class="lg-lead">Sign in to open the app. The tables, spins and calibrations saved to your account load on any phone, tablet or computer you sign in from.</p>
+    <ul class="lg-points">
+      <li>3 days free, then $44.79 per month</li>
+      <li>Cancel any time from the Membership page</li>
+    </ul>
+  </section>
+
+  <section class="lg-card" aria-live="polite">
+    <p class="lg-msg" id="lg-msg" hidden></p>
+
+    <!-- SIGN IN -->
+    <div class="lg-pane" id="pane-signin">
+      <h2>Sign in</h2>
+      <div class="lg-providers" id="providers-signin" hidden>
+        <a class="lg-provider" data-provider="google" href="/api/account?action=oauth-start&amp;provider=google" hidden>
+          <span>Continue with Google</span>
+        </a>
+        <a class="lg-provider" data-provider="apple" href="/api/account?action=oauth-start&amp;provider=apple" hidden>
+          <span>Continue with Apple</span>
+        </a>
+        <p class="lg-or"><span>or use your email</span></p>
+      </div>
+      <form method="post" action="/api/account?action=login" id="form-signin">
+        <label for="signin-email">Email</label>
+        <input id="signin-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
+        <label for="signin-password">Password</label>
+        <div class="lg-pw">
+          <input id="signin-password" name="password" type="password" autocomplete="current-password" required maxlength="200">
+          <button type="button" class="lg-show" data-show="signin-password" aria-label="Show password">Show</button>
+        </div>
+        <button type="submit" class="lg-submit">Sign in</button>
+      </form>
+      <p class="lg-links">
+        <a href="?mode=forgot" data-mode="forgot">Forgot password?</a>
+        <a href="?mode=signup" data-mode="signup">Create an account</a>
+      </p>
+    </div>
+
+    <!-- CREATE ACCOUNT -->
+    <div class="lg-pane" id="pane-signup" hidden>
+      <h2>Create your account</h2>
+      <div class="lg-providers" id="providers-signup" hidden>
+        <a class="lg-provider" data-provider="google" href="/api/account?action=oauth-start&amp;provider=google" hidden>
+          <span>Sign up with Google</span>
+        </a>
+        <a class="lg-provider" data-provider="apple" href="/api/account?action=oauth-start&amp;provider=apple" hidden>
+          <span>Sign up with Apple</span>
+        </a>
+        <p class="lg-or"><span>or use your email</span></p>
+      </div>
+      <form method="post" action="/api/account?action=signup" id="form-signup">
+        <label for="signup-email">Email</label>
+        <input id="signup-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
+        <label for="signup-password">Choose a password</label>
+        <div class="lg-pw">
+          <input id="signup-password" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="200" aria-describedby="signup-hint">
+          <button type="button" class="lg-show" data-show="signup-password" aria-label="Show password">Show</button>
+        </div>
+        <p class="lg-hint" id="signup-hint">At least 10 characters. Your browser can suggest and save one for you.</p>
+        <button type="submit" class="lg-submit">Create account</button>
+      </form>
+      <p class="lg-links"><a href="?mode=signin" data-mode="signin">I already have an account</a></p>
+    </div>
+
+    <!-- FORGOT -->
+    <div class="lg-pane" id="pane-forgot" hidden>
+      <h2>Reset your password</h2>
+      <p class="lg-hint">Enter the email you signed up with and we will send a link to choose a new password.</p>
+      <form method="post" action="/api/account?action=forgot" id="form-forgot">
+        <label for="forgot-email">Email</label>
+        <input id="forgot-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
+        <button type="submit" class="lg-submit">Send reset link</button>
+      </form>
+      <p class="lg-links"><a href="?mode=signin" data-mode="signin">Back to sign in</a></p>
+    </div>
+
+    <!-- CONFIRM EMAIL (from the emailed link) -->
+    <div class="lg-pane" id="pane-verify" hidden>
+      <h2>Confirm your email</h2>
+      <p class="lg-hint">One tap finishes creating your account. Then sign in with the email and password you chose.</p>
+      <form method="post" action="/api/account?action=verify" id="form-verify">
+        <input type="hidden" name="token" id="verify-token">
+        <button type="submit" class="lg-submit">Confirm my email</button>
+      </form>
+    </div>
+
+    <!-- NEW PASSWORD (from the emailed link) -->
+    <div class="lg-pane" id="pane-reset" hidden>
+      <h2>Choose a new password</h2>
+      <form method="post" action="/api/account?action=reset" id="form-reset">
+        <input type="hidden" name="token" id="reset-token">
+        <label for="reset-password">New password</label>
+        <div class="lg-pw">
+          <input id="reset-password" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="200">
+          <button type="button" class="lg-show" data-show="reset-password" aria-label="Show password">Show</button>
+        </div>
+        <p class="lg-hint">At least 10 characters. Saving it signs out your other devices.</p>
+        <button type="submit" class="lg-submit">Save and sign in</button>
+      </form>
+    </div>
+
+    <p class="lg-alt">Have an access key instead? <a href="/app.html">Enter it on the app page</a>.</p>
+  </section>
+</main>
+</body>
+</html>

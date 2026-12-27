@@ -30,6 +30,9 @@
             localStorage.setItem('bthg_session_v2_exp',String(Date.parse(data.expiresAt)));
             sessionStorage.removeItem(pending);
           } catch {}
+          // Signed in? Attach the membership to the account (the webhook
+          // normally has already; this covers a checkout started signed out).
+          fetch('/api/account?action=link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:data.key})}).catch(()=>{});
           show('Access confirmed', data.state === 'trialing' ?
             'Your free trial ends ' + new Date(data.expiresAt).toLocaleString() + '. Then $44.79 monthly unless you cancel.' :
             'Your Roulette Breaker membership is active.');

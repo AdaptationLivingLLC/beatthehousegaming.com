@@ -2,6 +2,7 @@
 import { members } from '../lib/member-store.js';
 import { enforceRateLimit } from '../lib/ratelimit.js';
 import { getClientIp } from '../lib/security.js';
+import { getUser } from '../lib/accounts.js';
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
@@ -13,7 +14,26 @@ export default async function handler(req,res) {
     try {
       const check=await members.read('ready');
       if (check?.verified === true) {
-        res.setHeader('Location',url);
+        // Checkout needs an account first. A purchase made signed out
+        // would not be tied to any login, so the buyer's email would not
+        // open the app and nothing would follow them between devices.
+        // The account id travels with the checkout and the webhook
+        // attaches the new membership to it. The email is pre-filled;
+        // Stripe still lets the buyer change it.
+        let user=null, accountsUp=true;
+        try { user=await getUser(req); } catch { accountsUp=false; }
+        // If the accounts database cannot be reached, do not close the
+        // shop: fall back to plain checkout, which still issues a key.
+        if (!accountsUp) {
+          res.setHeader('Location',url);
+          return res.status(302).end();
+        }
+        if (!user) {
+          res.setHeader('Location','/login.html?mode=signup&msg=trial_needs_account');
+          return res.status(302).end();
+        }
+        const target=url+'?'+new URLSearchParams({client_reference_id:user.id,prefilled_email:user.email});
+        res.setHeader('Location',target);
         return res.status(302).end();
       }
     } catch { /* Closed until the membership store is available */ }

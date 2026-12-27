@@ -145,6 +145,13 @@
         <div class="setup-logo">
           <div class="css-logo">ROULETTE<br>BREAKER</div>
           <p class="setup-subtitle">Professional Roulette Analytics</p>
+          <p class="setup-purpose">Track one wheel spin by spin. The app counts what has and has not hit, learns how that wheel behaves, and tells you in plain words when its closing numbers are in play.</p>
+          <ol class="setup-steps">
+            <li><span>1</span>Name the table you are sitting at</li>
+            <li><span>2</span>Tap every number as it lands</li>
+            <li><span>3</span>Follow the BET / HOLD / STOP call</li>
+          </ol>
+          <button type="button" class="setup-help-link" id="btn-setup-help"><i class="fas fa-circle-question"></i> How it works</button>
         </div>
         <div class="setup-form">
           ${tableListHTML}
@@ -169,6 +176,13 @@
         loadPreviousTable(casino, machineId);
       });
     });
+
+    const setupHelp = document.getElementById('btn-setup-help');
+    if (setupHelp) setupHelp.addEventListener('click', () => { if (BTHG.Guide) BTHG.Guide.openHelp(false); });
+    // The table is gone while the setup screen is up; Menu items that
+    // need a table show "Open a table first".
+    tableUI = null;
+    if (BTHG.Guide) BTHG.Guide.firstRun();
 
     document.getElementById('btn-start-session').addEventListener('click', () => {
       const casino = document.getElementById('casino-name').value.trim() || 'Unknown Casino';
@@ -1905,6 +1919,6 @@
   }
 
   // launch.js boots the app after the server authorizes the session.
-  BTHG.App = { init, showSessionSetup };
+  BTHG.App = { init, showSessionSetup, getTable: () => tableUI };
   window.BTHG = BTHG;
 })();

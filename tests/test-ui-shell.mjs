@@ -119,6 +119,18 @@ import { loadBTHG, makeLocalStorage, makeFakeDocument } from './_load.mjs';
   // full phone -> tablet -> phone cycle once more for good measure).
   assert.equal(classify(667, 375), 'layout-phone-land', 'back to phone-land after desktop, no stale classes');
 
+  // A mouse/trackpad primary pointer at 1024+ wide is a computer, not a
+  // tablet: laptops at 1280/1366 get the desktop layout. Touch-first
+  // devices (no fine pointer) keep the tablet layout at the same sizes.
+  sandbox.matchMedia = () => ({ matches: true });
+  assert.equal(classify(1280, 720), 'layout-desktop', 'laptop 1280x720 with a mouse -> desktop');
+  assert.equal(classify(1366, 768), 'layout-desktop', 'laptop 1366x768 with a mouse -> desktop');
+  assert.equal(classify(667, 375), 'layout-phone-land', 'a fine pointer never overrides phone classification');
+  assert.equal(classify(800, 600), 'layout-tablet', 'narrow window with a mouse stays tablet (below 1024)');
+  sandbox.matchMedia = () => ({ matches: false });
+  assert.equal(classify(1366, 1024), 'layout-tablet', 'iPad Pro landscape (touch) stays tablet');
+  delete sandbox.matchMedia;
+
   console.log('applyLayout viewport classification: PASS');
 }
 

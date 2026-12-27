@@ -35,10 +35,20 @@
     // desktop beyond that.
     applyLayout() {
       const w = innerWidth, h = innerHeight, phone = Math.min(w, h) <= 480;
+      // A laptop at 1280 or 1366 wide is not a tablet: it was getting the
+      // iPad split (table jailed in the top third). A mouse/trackpad as
+      // the primary pointer at 1024+ wide means a computer, so it gets
+      // the desktop layout. iPads report a coarse primary pointer and
+      // stay on the tablet layout at every width, as before. matchMedia
+      // is absent in the Node test sandbox, where the width rule alone
+      // decides (unchanged behavior there).
+      const finePointer = typeof matchMedia === 'function'
+        && matchMedia('(hover: hover) and (pointer: fine)').matches;
+      const desktop = w > 1366 || (finePointer && w >= 1024);
       document.body.classList.remove('layout-phone-land', 'layout-phone-port', 'layout-tablet', 'layout-desktop');
       document.body.classList.add(
         phone ? (w > h ? 'layout-phone-land' : 'layout-phone-port')
-              : (w <= 1366 ? 'layout-tablet' : 'layout-desktop'));
+              : (desktop ? 'layout-desktop' : 'layout-tablet'));
     },
 
     // Advances body[data-theme] to the next theme in THEMES order and

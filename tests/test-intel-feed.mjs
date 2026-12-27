@@ -190,4 +190,83 @@ function countCards(html) {
   console.log('_onUndo() re-analyzes intel feed (signal no longer stale post-undo): PASS');
 }
 
+// ---- Test 7: one card per topic — a re-phrased finding updates in place ----
+{
+  const feedEl = makeFeedEl();
+  const BTHG = loadBTHG(['js/intel-feed.js'], { extraGlobals: { document: makeDoc(feedEl, makeChipEl()) } });
+  const F = BTHG.IntelFeed;
+
+  F.setSpin(10);
+  F.push({ kind: 'cycle', message: 'This wheel so far: half of re-hits come within 24 spins, three quarters within 30, nine in ten within 41 (47 re-hit gaps).', samples: 47 });
+  F.push({ kind: 'follower', message: '17 followed 5 within 3 spins in 6 of 6 times.', samples: 6 });
+  F.setSpin(11);
+  F.push({ kind: 'cycle', message: 'This wheel so far: half of re-hits come within 24 spins, three quarters within 30, nine in ten within 41 (48 re-hit gaps).', samples: 48 });
+  F.setSpin(12);
+  F.push({ kind: 'cycle', message: 'This wheel so far: half of re-hits come within 25 spins, three quarters within 30, nine in ten within 41 (49 re-hit gaps).', samples: 49 });
+
+  assert.equal(countCards(feedEl.innerHTML), 2, 'three phrasings of one finding are ONE card, plus the follower card');
+  assert.match(feedEl.innerHTML, /49 re-hit gaps/, 'the card shows the latest phrasing');
+  assert.doesNotMatch(feedEl.innerHTML, /47 re-hit gaps/, 'the stale phrasing is gone');
+  assert.match(feedEl.innerHTML, /updated x2/, 'the card reports how many times it refreshed');
+  assert.match(feedEl.innerHTML, /Spin 12/, 'the card is stamped with the spin it last fired on');
+  assert.ok(feedEl.innerHTML.indexOf('49 re-hit gaps') < feedEl.innerHTML.indexOf('17 followed 5'), 'an updated card moves to the top');
+
+  // Different numbers in drought are different topics, not one card.
+  F.push({ kind: 'gap', message: '26 has been out 30 spins with no hit.', samples: 4 });
+  F.push({ kind: 'gap', message: '9 has been out 31 spins with no hit.', samples: 2 });
+  F.push({ kind: 'gap', message: '26 has been out 31 spins with no hit.', samples: 4 });
+  assert.equal(countCards(feedEl.innerHTML), 4, 'one overdue card per number (26 updated in place, 9 separate)');
+
+  console.log('one card per topic, updated in place: PASS');
+}
+
+// ---- Test 8: dismiss / clear / filter / text size ----
+{
+  const feedEl = makeFeedEl();
+  feedEl.dataset = {};
+  const BTHG = loadBTHG(['js/intel-feed.js'], { extraGlobals: { document: makeDoc(feedEl, makeChipEl()) } });
+  const F = BTHG.IntelFeed;
+
+  F.push({ kind: 'timing', message: 'This machine is cycling about every 50 seconds (good, n=8).', samples: 8 });
+  F.push({ kind: 'follower', message: 'one-off follower note', samples: 3 });
+  const timingId = F.getState().entries.find(e => e.kind === 'timing').id;
+
+  // Dismissing a topic card mutes that topic for the rest of the series.
+  F.dismiss(timingId);
+  assert.equal(countCards(feedEl.innerHTML), 1, 'dismissed card is removed');
+  F.push({ kind: 'timing', message: 'This machine is cycling about every 51 seconds (good, n=9).', samples: 9 });
+  assert.equal(countCards(feedEl.innerHTML), 1, 'a dismissed topic stays quiet when the engine re-phrases it');
+
+  // Filter shows only the chosen label and explains it in plain words.
+  F.push({ kind: 'gap', message: '4 has been out 40 spins with no hit.', samples: 5 });
+  F.setFilter('gap');
+  assert.equal(countCards(feedEl.innerHTML), 1, 'filter narrows the visible cards');
+  assert.match(feedEl.innerHTML, /gone a long time without hitting/, 'selected filter shows its plain-word explanation');
+  F.setFilter('all');
+  assert.equal(countCards(feedEl.innerHTML), 2);
+
+  // A saved filter with no matching cards must not blank a non-empty feed.
+  F.setFilter('trinity');
+  assert.equal(countCards(feedEl.innerHTML), 2, 'filter with no matches falls back to showing everything');
+  F.setFilter('all');
+
+  F.setTextSize('l');
+  assert.equal(feedEl.dataset.size, 'l', 'text size is applied to the feed container');
+
+  // Clear empties the list but keeps dedup memory and the signal.
+  F.setSignal({ state: 'BET', reason: 'Inside the historical entry window.' });
+  F.clear();
+  assert.equal(countCards(feedEl.innerHTML), 0, 'clear removes every card');
+  assert.match(feedEl.innerHTML, /if-signal-banner/, 'clear keeps the pinned signal');
+  F.push({ kind: 'follower', message: 'one-off follower note', samples: 3 });
+  assert.equal(countCards(feedEl.innerHTML), 0, 'cleared messages do not immediately refill the feed');
+
+  // A new series un-mutes everything.
+  F.reset();
+  F.push({ kind: 'timing', message: 'This machine is cycling about every 50 seconds (good, n=8).', samples: 8 });
+  assert.equal(countCards(feedEl.innerHTML), 1, 'reset() un-mutes dismissed topics');
+
+  console.log('dismiss / clear / filter / text size: PASS');
+}
+
 console.log('intel-feed: ALL PASS');

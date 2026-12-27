@@ -23,6 +23,12 @@
       "permanent": false
     }
   ],
+  "rewrites": [
+    {
+      "source": "/auth/:provider/callback",
+      "destination": "/api/account?action=oauth-callback&provider=:provider"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -80,6 +86,19 @@
         {
           "key": "Pragma",
           "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/login.html",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, max-age=0"
         }
       ]
     },

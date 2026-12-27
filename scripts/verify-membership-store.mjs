@@ -1,14 +1,16 @@
 // Run in a production build before enabling the subscription gate.
-import { members } from '../lib/member-store.js';
+import { members, memberStoreKind } from '../lib/member-store.js';
 import { entitlement, memberId, memberKey } from '../lib/members.js';
 import { issueSessionToken, verifySessionToken } from '../lib/auth.js';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 
 const status=async()=>{
-  for(const name of ['BTHG_STRIPE_WEBHOOK_SECRET','BTHG_STRIPE_PAYMENT_URL','BTHG_HMAC_SECRET','BTHG_JWT_SECRET','BLOB_READ_WRITE_TOKEN']) {
+  for(const name of ['BTHG_STRIPE_WEBHOOK_SECRET','BTHG_STRIPE_PAYMENT_URL','BTHG_HMAC_SECRET','BTHG_JWT_SECRET']) {
     if (!process.env[name]?.trim()) throw new Error('Missing production setting '+name);
   }
+  // Memberships need somewhere to live: the Blob store or the Postgres database.
+  if (!memberStoreKind()) throw new Error('Missing production setting DATABASE_URL (or BLOB_READ_WRITE_TOKEN)');
   const nonce=randomBytes(24).toString('hex');
   const jti=memberId(memberKey('probe-'+nonce));
   const token=await issueSessionToken({jti,role:'member',exp:Date.now()+60000});

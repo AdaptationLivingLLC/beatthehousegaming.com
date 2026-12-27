@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { applyEvent } from '../lib/members.js';
-import { members } from '../lib/member-store.js';
+import { members, memberStoreKind } from '../lib/member-store.js';
+import { linkCheckoutToUser } from '../lib/accounts.js';
 
 export const config = { api:{bodyParser:false} };
 
@@ -20,11 +21,19 @@ export default async function handler(req,res) {
   }
   if (!event.livemode) return res.status(200).end();
   // Before launch the shared account may already have non-BTHG payment events.
-  // No BTHG invoice mappings exist until the private store is connected.
-  if (!process.env.BLOB_READ_WRITE_TOKEN && /^(charge\.|radar\.|invoice_payment\.)/.test(event.type))
+  // No BTHG invoice mappings exist until a membership store is connected.
+  if (!memberStoreKind() && /^(charge\.|radar\.|invoice_payment\.)/.test(event.type))
     return res.status(200).end();
   try {
-    await applyEvent(event,members);
+    const handled = await applyEvent(event,members);
+    // A buyer who started checkout while signed in carries their account
+    // id in client_reference_id. Attach the membership to that account so
+    // signing in on any device unlocks the app. Failure here must not
+    // make Stripe retry an event that was already applied.
+    if (handled && event.type === 'checkout.session.completed') {
+      try { await linkCheckoutToUser(event.data.object); }
+      catch (error) { console.error('[membership] Account link failed',event.id,error.name); }
+    }
     return res.status(200).json({received:true});
   } catch (error) {
     console.error('[membership] Retry event',event.id,error.name);

@@ -162,10 +162,22 @@
                  newest on the right. Resets only when the machine changes
                  (a genuinely fresh wheel). -->
             <div id="number-ticker" class="rt-number-ticker" aria-label="spin history"></div>
-            <div class="rt-extra-btns">
-              <button class="rt-corner-btn rt-extra-btn" id="btn-bankroll"><i class="fas fa-wallet"></i><span>Bankroll</span></button>
-              <button class="rt-corner-btn rt-extra-btn" id="btn-sector"><i class="fas fa-bullseye"></i><span>Sector</span></button>
-              <button class="rt-corner-btn rt-extra-btn" id="btn-settings"><i class="fas fa-cog"></i><span>Settings</span></button>
+            <!-- Tool bar (2026-12-26, Brandon: "functions are hidden, they
+                 need to be visible"). Every tool by name in one row under
+                 the table. Undo / End / Calibrate / Data also keep their
+                 original corner buttons inside the felt (ids btn-undo,
+                 btn-end-series, btn-calibrate, btn-data); the bar copies
+                 use data-tool so no id is duplicated. -->
+            <div class="rt-extra-btns rt-toolbar" role="toolbar" aria-label="Table tools">
+              <button class="rt-corner-btn rt-extra-btn" data-tool="undo" title="Remove the last number you tapped"><i class="fas fa-undo"></i><span>Undo spin</span></button>
+              <button class="rt-corner-btn rt-extra-btn" data-tool="end" title="Finish this series and save it"><i class="fas fa-flag-checkered"></i><span>End series</span></button>
+              <button class="rt-corner-btn rt-extra-btn" id="btn-bankroll" title="Bankroll, table limits and bet size"><i class="fas fa-wallet"></i><span>Bankroll</span></button>
+              <button class="rt-corner-btn rt-extra-btn" data-tool="calibrate" title="Measure this wheel's speed and timing"><i class="fas fa-crosshairs"></i><span>Calibrate</span></button>
+              <button class="rt-corner-btn rt-extra-btn" id="btn-sector" title="Predict the wheel sector from where the ball is released"><i class="fas fa-bullseye"></i><span>Sector</span></button>
+              <button class="rt-corner-btn rt-extra-btn" data-tool="data" title="Every number and bet, with hit counts"><i class="fas fa-chart-bar"></i><span>Data</span></button>
+              <button class="rt-corner-btn rt-extra-btn" data-tool="insights" title="Messages from the analysis engines"><i class="fas fa-satellite-dish"></i><span>Insights</span></button>
+              <button class="rt-corner-btn rt-extra-btn" id="btn-settings" title="Casino, table, bet and display settings"><i class="fas fa-cog"></i><span>Settings</span></button>
+              <button class="rt-corner-btn rt-extra-btn" data-tool="help" title="How to use Roulette Breaker"><i class="fas fa-circle-question"></i><span>Help</span></button>
             </div>
           </div>
 
@@ -432,6 +444,11 @@
       // End Series
       const endBtn = document.getElementById('btn-end-series');
       if (endBtn) endBtn.addEventListener('click', () => this._onEndSeries());
+
+      // Tool bar copies (data-tool) — same handlers as the corner buttons.
+      this.container.querySelectorAll('[data-tool]').forEach(btn => {
+        btn.addEventListener('click', () => this.runTool(btn.dataset.tool));
+      });
 
       // Betting toggle
       const bettingInput = document.getElementById('betting-toggle-input');
@@ -735,6 +752,8 @@
     _updateIntelFeed() {
       if (!BTHG.IntelFeed || !BTHG.PatternEngine) return;
       const machineId = BTHG._currentMachineId || 'default';
+      // Stamp the cards this pass produces with the spin they fired on.
+      if (BTHG.IntelFeed.setSpin) BTHG.IntelFeed.setSpin(this.engine.totalSpins);
 
       // Cycle lock (2026-07-06): consecutive-winner jump agreement on the
       // numbers the user already tracks — zero extra input at the wheel.
@@ -1137,7 +1156,54 @@
     onAction(fn) { this._listeners.push(fn); }
 
     // ---- Update Display ----------------------------------------
+    // Single entry point for every table tool, by name. Used by the tool
+    // bar under the table and by the Menu sheet (js/guide.js), so a tool
+    // can be reached from anywhere without duplicating its handler.
+    runTool(name) {
+      switch (name) {
+        case 'undo': return this._onUndo();
+        case 'end': return this._onEndSeries();
+        case 'calibrate': return this._onCalibrate();
+        case 'data': return this._onDataInspector();
+        case 'bankroll': return this._onBankrollPanel();
+        case 'settings': return this._onSettings();
+        case 'sector': return this._listeners.forEach(fn => fn('openSector'));
+        case 'insights': {
+          if (typeof document === 'undefined' || !BTHG.IntelFeed) return;
+          const cl = document.body.classList;
+          if (cl.contains('layout-phone-land') || cl.contains('layout-phone-port')) return BTHG.IntelFeed.toggleDrawer();
+          if (BTHG.UI && BTHG.UI.toggleFeed) {
+            const hidden = BTHG.UI.toggleFeed();
+            const feedBtn = document.getElementById('btn-feed');
+            if (feedBtn) feedBtn.title = hidden ? 'Show insight feed' : 'Hide insight feed';
+          }
+          return;
+        }
+        case 'help': return BTHG.Guide && BTHG.Guide.openHelp();
+        default: return;
+      }
+    }
+
+    // The always-visible strip at the top (SPIN / SERIES / BANKROLL /
+    // TRINITY). Its chips were static markup that nothing ever updated,
+    // so they read "0 / Setup / $0 / 1x" for the whole session.
+    _updateStatusStrip() {
+      if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+      const set = (id, text) => {
+        const chip = document.getElementById(id);
+        const v = chip && chip.querySelector && chip.querySelector('.ss-chip-value');
+        if (v) v.textContent = text;
+      };
+      const e = this.engine || {};
+      const finalCount = (e.finalEight && (e.finalEight.length != null ? e.finalEight.length : e.finalEight.size)) || 0;
+      set('ss-spins', String(e.totalSpins || 0));
+      set('ss-series', e.frozen ? 'Complete' : e.finalActivated ? 'Final ' + finalCount : 'Tracking');
+      if (this.bankroll) set('ss-bankroll', BTHG.formatMoney(this.bankroll.totalBankroll));
+      set('ss-trinity', this._currentTrinityMultiplier() + 'x');
+    }
+
     update() {
+      this._updateStatusStrip();
       this._updateNumbers();
       this._updateFinal8();
       this._updateSideBets();

@@ -1,0 +1,939 @@
+/* ============================================================
+   polish.css — device fixes + finish pass (2026-12-26)
+   BTHG Roulette Breaker Web App
+   Loaded AFTER app.css. Additive only: every rule here overrides or
+   extends app.css without editing it, so removing this one <link>
+   from app.html restores the previous look exactly.
+   Rules: theme tokens only (css/themes.css), no new colors, the felt
+   (--felt / --felt-dark) is never touched, Paper stays flat.
+   ============================================================ */
+
+/* ============================================================
+   PART 1 — FUNCTIONAL FIXES
+   ============================================================ */
+
+/* ---- 1. Text/tap behavior on touch devices ----
+   text-size-adjust: iOS Safari inflates text when a phone rotates to
+   landscape, which is exactly where the table lives.
+   overscroll-behavior: stops Android pull-to-refresh from reloading
+   the page (and dropping a live series) on a downward drag.
+   touch-action: manipulation removes the double-tap-zoom wait so fast
+   number taps register immediately. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html, body {
+  overscroll-behavior-y: none;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+button, a, input, select, label,
+.rt-cell, .rt-col-btn, .rt-dozen-cell, .rt-band-cell,
+.pt-felt-btn, .pt-num-btn, .th-table-btn {
+  touch-action: manipulation;
+}
+.roulette-app-container {
+  -webkit-touch-callout: none;
+}
+
+/* ---- 2. Tablet landscape + desktop: the page overflowed by 80px ----
+   #app-root sits 80px down (strip + header) but was given a full
+   100vh height, so the bottom 80px of the table/feed grid fell below
+   the fold and the whole page scrolled. Size it to what is actually
+   left. dvh (where supported) tracks the mobile browser toolbar. */
+/* Root cause of that extra 80px on EVERY layout: #app-root's 80px top
+   margin collapsed through <body>, pushing the whole 100vh-tall body
+   down by 80px. flow-root makes body contain the margin instead. */
+body { display: flow-root; }
+@media (orientation: landscape) {
+  body.layout-tablet:not(.locked) #app-root {
+    height: calc(100vh - 80px);
+    height: calc(100dvh - 80px);
+  }
+}
+body.layout-desktop:not(.locked) #app-root {
+  height: calc(100vh - 80px);
+  height: calc(100dvh - 80px);
+}
+
+/* ---- 3. Setup / admin screens inside the tablet + desktop grid ----
+   #app-root is a grid on these layouts (table | feed). Before a table
+   is launched its only child is the setup screen, which landed in the
+   first track: the top third on tablet landscape, and off-center
+   beside an empty 420px rail on desktop. Span the whole grid. */
+body.layout-tablet .session-setup,
+body.layout-desktop .session-setup,
+body.layout-tablet .admin-panel,
+body.layout-desktop .admin-panel {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---- 4. Table + analytics columns overflowed their container ----
+   app.css sizes these two columns from the VIEWPORT width (min 520px
+   each from 1024px, 600px each from 1440px) but they live inside
+   #table-container, which is narrower than the viewport once the
+   420px feed rail is beside it. Result: sideways scroll on 1024-1080
+   tablets in landscape, and panels sliding under the feed rail on
+   every desktop from 1367 to ~1675 wide. auto-fit keeps two columns
+   whenever both fit at 480px and stacks them when they do not, so
+   nothing is ever clipped. */
+body.layout-tablet .rt-main-content,
+body.layout-desktop .rt-main-content {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+}
+body.layout-tablet .rt-analytics-column,
+body.layout-desktop .rt-analytics-column {
+  min-width: 0;
+}
+body.layout-tablet #table-container,
+body.layout-desktop #table-container {
+  overflow-x: hidden;
+}
+
+/* ---- 5. Phone portrait: rotate prompt was covering the setup form ----
+   The prompt is a full-screen opaque layer shown for ALL of phone
+   portrait, including before a table exists, so a first-time visitor
+   holding a phone upright could not see or fill in the setup form.
+   Show it only once a table is on screen. Guarded by @supports so a
+   browser without :has() keeps the previous behavior untouched. */
+@supports selector(:has(*)) {
+  body.layout-phone-port #rotate-prompt { display: none; }
+  body.layout-phone-port:has(#table-container) #rotate-prompt { display: flex; }
+}
+/* The header is hidden on phone portrait, so only the 32px strip needs
+   clearing (was 80px, leaving a dead 48px band above the form). */
+body.layout-phone-port:not(.locked) #app-root {
+  margin-top: 32px;
+  min-height: calc(100vh - 32px);
+  min-height: calc(100dvh - 32px);
+}
+body.layout-phone-port:not(.locked) .session-setup {
+  min-height: calc(100vh - 32px);
+  min-height: calc(100dvh - 32px);
+  padding: 1.25rem 1rem;
+}
+
+/* ---- 6. Phone landscape: setup form side by side ----
+   A stacked logo + form is ~500px tall on a 375px-tall screen. Put the
+   logo left and the form right so the whole form fits without hunting. */
+body.layout-phone-land:not(.locked) .session-setup {
+  flex-direction: row;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1rem;
+  min-height: calc(100vh - 36px);
+  min-height: calc(100dvh - 36px);
+}
+body.layout-phone-land:not(.locked) .setup-logo { margin-bottom: 0; flex: 0 1 auto; }
+body.layout-phone-land:not(.locked) .css-logo { font-size: 1.75rem; }
+body.layout-phone-land:not(.locked) .setup-subtitle { font-size: 0.6rem; letter-spacing: 0.15em; }
+body.layout-phone-land:not(.locked) .setup-form { padding: 1rem 1.25rem; max-width: 380px; }
+body.layout-phone-land:not(.locked) .setup-field { margin-bottom: 0.75rem; }
+body.layout-phone-land:not(.locked) .table-history-list { max-height: 120px; }
+
+/* ---- 7. Toasts ----
+   (a) white-space:nowrap pushed long messages ("Denomination is
+   outside your table limits...") off both edges of a phone screen.
+   (b) On tablet portrait app.css sets bottom:210px on a toast that is
+   already pinned to top:0, which stretches it into a tall panel down
+   the screen. The toast lives at the top, clear of the dead bottom
+   strip that rule was protecting, so release the bottom edge. */
+.rt-toast {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  white-space: normal;
+  line-height: 1.3;
+}
+@media (orientation: portrait) {
+  body.layout-tablet .rt-toast { bottom: auto; }
+}
+
+/* ---- 8. Overlays on short screens ----
+   90vh includes the area under a mobile browser toolbar. */
+@supports (height: 100dvh) {
+  .rt-overlay-content { max-height: 90dvh; }
+}
+.rt-overlay { overscroll-behavior: contain; }
+.rt-overlay-content { -webkit-overflow-scrolling: touch; }
+@media (max-height: 500px) {
+  .rt-overlay { padding: 0.5rem; align-items: flex-start; }
+  .rt-overlay-content { padding: 1rem; max-height: none; }
+}
+
+/* ---- 9. Strip buttons: wider touch target on touch screens ----
+   The strip is 28-32px tall so height cannot reach 44px, but width can. */
+@media (pointer: coarse) {
+  .ss-btn { min-width: 44px; }
+}
+
+/* ---- 10. Theme legibility (Paper) ----
+   These were hardcoded white on a var(--surface) background, which is
+   white in Paper: the spin counter, stat values, table names and
+   settings inputs were invisible there. --text is #fff in Casino, so
+   Casino renders exactly as before. */
+.rt-sc-number,
+.th-table-name,
+.rt-phys-value,
+.br-value,
+.cal-opt-text strong,
+.settings-field input,
+.settings-field select {
+  color: var(--text);
+}
+/* White-alpha hairlines and washes vanish on a white surface. */
+body[data-theme="paper"] .setup-field input,
+body[data-theme="paper"] .cal-input,
+body[data-theme="paper"] .settings-field input,
+body[data-theme="paper"] .settings-field select {
+  background: var(--bg);
+  border-color: var(--line);
+}
+body[data-theme="paper"] .btn-outline,
+body[data-theme="paper"] .setup-mode-toggle,
+body[data-theme="paper"] .di-tabs,
+body[data-theme="paper"] .cal-stat,
+body[data-theme="paper"] .cal-status-card,
+body[data-theme="paper"] .rt-phys-stat,
+body[data-theme="paper"] .br-stat,
+body[data-theme="paper"] .rt-series-meter {
+  border-color: var(--line);
+}
+body[data-theme="paper"] .rt-series-meter,
+body[data-theme="paper"] .cal-stat,
+body[data-theme="paper"] .cal-status-card,
+body[data-theme="paper"] .rt-phys-stat,
+body[data-theme="paper"] .br-stat {
+  background: var(--bg);
+}
+body[data-theme="paper"] .rt-intel-row,
+body[data-theme="paper"] .di-sb-row {
+  border-bottom-color: var(--line);
+}
+
+/* ---- 11. Keyboard focus (desktop) ---- */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ============================================================
+   PART 2 — FINISH
+   Depth comes from stacked shadows and a 1px top highlight rather than
+   new colors. --gold-glow is already near zero in Paper, so the glow
+   layers fade out there on their own; the explicit Paper block at the
+   end removes the rest.
+   ============================================================ */
+
+/* ---- Numbers stop jittering as digits change ---- */
+.ss-chip-value, .rt-sc-number, .rt-sc-of, .rt-br-value, .rt-bd-value,
+.rt-phys-value, .rt-intel-value, .br-value, .cal-stat-value,
+.cal-status-value, .rt-series-top, .rt-hud, .rt-number,
+.rt-hits-badge, .rt-ago-badge, .rt-sb-hit, .rt-sb-ago {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Chrome: strip + header ---- */
+#status-strip {
+  box-shadow: 0 1px 0 rgba(var(--accent-rgb), 0.08);
+  scrollbar-width: none;
+}
+#status-strip::-webkit-scrollbar { display: none; }
+.ss-btn { transition: border-color 0.15s, background 0.15s, transform 0.1s; }
+.ss-btn:active { transform: scale(0.94); }
+
+.app-header {
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(var(--accent-rgb), 0.25);
+}
+.app-header-logo {
+  letter-spacing: 0.18em;
+  text-shadow: 0 0 18px var(--gold-glow);
+}
+.app-header-menu a,
+.app-header-menu button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 44px;
+  min-height: 44px;
+  transition: color 0.15s;
+}
+.app-header-menu a:hover,
+.app-header-menu button:hover { color: var(--accent); }
+
+/* ---- Setup screen ---- */
+.session-setup {
+  background:
+    radial-gradient(60% 45% at 50% 22%, rgba(var(--accent-rgb), 0.10), transparent 70%),
+    var(--bg);
+}
+body:not(.locked):not(.layout-phone-land) .css-logo {
+  font-size: clamp(2rem, 6vw + 0.5rem, 3.75rem);
+  letter-spacing: 0.12em;
+}
+.setup-subtitle {
+  font-size: clamp(0.65rem, 1.2vw + 0.4rem, 0.95rem);
+}
+.setup-form {
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb), 0.10),
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 40px rgba(var(--accent-rgb), 0.06);
+}
+.setup-field input,
+.cal-input {
+  min-height: 48px;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.setup-field input:focus,
+.cal-input:focus {
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+}
+.th-table-btn { min-height: 56px; }
+.th-table-btn:active { transform: scale(0.99); }
+
+/* ---- Buttons ---- */
+.btn-gold {
+  min-height: 48px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
+    var(--accent);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.25) inset,
+    0 8px 22px rgba(var(--accent-rgb), 0.22);
+  transition: box-shadow 0.2s, transform 0.1s, filter 0.2s;
+}
+.btn-gold:hover { filter: brightness(1.06); }
+.btn-gold:active { transform: translateY(1px) scale(0.99); }
+.btn-gold:disabled { filter: none; transform: none; box-shadow: none; }
+
+.btn-outline { min-height: 44px; }
+.btn-outline:active { transform: scale(0.98); }
+
+.rt-overlay-close {
+  min-height: 44px;
+  transition: filter 0.2s, transform 0.1s;
+}
+.rt-overlay-close:hover { filter: brightness(1.06); }
+.rt-overlay-close:active { transform: scale(0.98); }
+
+.rt-corner-btn:active { transform: scale(0.97); }
+
+/* ---- Table chrome bars ---- */
+.rt-spin-counter {
+  background:
+    linear-gradient(180deg, rgba(var(--accent-rgb), 0.07), transparent),
+    var(--surface);
+}
+.rt-sc-number { letter-spacing: -0.02em; }
+
+/* ---- Analytics panels + feed ---- */
+.rt-panel {
+  border-radius: 10px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.035) inset,
+    0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* ---- Overlays ---- */
+.rt-overlay-content {
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb), 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 30px 80px rgba(0, 0, 0, 0.7);
+  animation: polish-rise 0.22s ease-out both;
+}
+@keyframes polish-rise {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---- Scrollbars (desktop) ---- */
+#table-container,
+#intel-feed,
+.rt-overlay-content {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--accent-rgb), 0.3) transparent;
+}
+#table-container::-webkit-scrollbar,
+#intel-feed::-webkit-scrollbar,
+.rt-overlay-content::-webkit-scrollbar { width: 6px; height: 6px; }
+#table-container::-webkit-scrollbar-thumb,
+#intel-feed::-webkit-scrollbar-thumb,
+.rt-overlay-content::-webkit-scrollbar-thumb {
+  background: rgba(var(--accent-rgb), 0.3);
+  border-radius: 3px;
+}
+
+/* ---- Hover feedback only where a real pointer exists ----
+   Touch screens leave :hover stuck on the last tapped cell. */
+@media (hover: hover) and (pointer: fine) {
+  .rt-cell:hover,
+  .rt-dozen-cell:hover,
+  .rt-band-cell:hover {
+    border-color: rgba(var(--accent-rgb), 0.7);
+  }
+}
+
+/* ---- Paper stays flat ("deliberately boring") ---- */
+body[data-theme="paper"] .session-setup { background: var(--bg); }
+body[data-theme="paper"] .setup-form,
+body[data-theme="paper"] .rt-panel,
+body[data-theme="paper"] .app-header,
+body[data-theme="paper"] .btn-gold {
+  box-shadow: none;
+}
+body[data-theme="paper"] .btn-gold { background: var(--accent); color: var(--surface); }
+body[data-theme="paper"] .app-header-logo { text-shadow: none; }
+body[data-theme="paper"] .rt-spin-counter { background: var(--surface); }
+body[data-theme="paper"] .rt-overlay-content {
+  box-shadow: 0 0 0 1px var(--line), 0 20px 50px rgba(0, 0, 0, 0.25);
+}
+
+/* ---- Respect reduced-motion for decoration only ----
+   Signal animations (cold pulse, police flash, Final 8 pulse) carry
+   meaning at the table and are left running. */
+@media (prefers-reduced-motion: reduce) {
+  .rt-overlay-content { animation: none; }
+  .rotate-prompt-icon { animation: none; }
+  .btn-gold, .ss-btn, .rt-corner-btn, .th-table-btn { transition: none; }
+}
+
+/* ============================================================
+   PART 3 — INSIGHT FEED (js/intel-feed.js)
+   Bigger type, one labeled card per finding, filter / dismiss / clear
+   controls, and a full-screen panel on phones.
+   ============================================================ */
+#intel-feed { font-size: 0.9rem; }
+#intel-feed[data-size="l"] { font-size: 1.08rem; }
+
+/* The pinned call: state big, what it means next, then the reason. */
+.if-signal-banner {
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  border-left-width: 5px;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.if-signal-state {
+  font-size: 1.45em;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  min-width: 3.4em;
+}
+.if-signal-text { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 auto; min-width: 0; }
+.if-signal-action { font-weight: 700; font-size: 0.95em; color: var(--text); }
+.if-signal-reason { font-size: 0.85em; line-height: 1.45; color: var(--muted); }
+.if-signal-bet { background: linear-gradient(90deg, rgba(var(--win-rgb), 0.10), transparent 60%), var(--surface); }
+.if-signal-stop { background: linear-gradient(90deg, rgba(var(--loss-rgb), 0.12), transparent 60%), var(--surface); }
+.if-collapse { min-height: 36px; align-self: flex-start; }
+
+/* Filter + manage row */
+.if-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+}
+.if-filters { display: flex; flex-wrap: wrap; gap: 0.35rem; flex: 1 1 auto; }
+.if-tools { display: flex; gap: 0.35rem; margin-left: auto; }
+.if-filter, .if-tool {
+  font-family: var(--font-body);
+  font-size: 0.78em;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 0.7rem;
+  min-height: 34px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.if-tool { border-radius: 6px; }
+.if-filter:hover, .if-tool:hover { color: var(--accent); border-color: var(--accent); }
+.if-filter-on {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.if-filter-on:hover { color: var(--bg); }
+.if-filter-n { font-family: monospace; font-size: 0.9em; opacity: 0.75; }
+.if-filter-help {
+  flex: 1 1 100%;
+  font-size: 0.82em;
+  color: var(--muted);
+  line-height: 1.45;
+  padding: 0.1rem 0.15rem 0;
+}
+
+/* Cards: label + meta on one line, the message on its own line below. */
+.if-card {
+  display: block;
+  padding: 0.65rem 0.75rem 0.7rem;
+  margin-bottom: 0.45rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 1em;
+}
+.if-card:last-child { border-bottom: 1px solid var(--line); }
+.if-card[data-new] {
+  border-left-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.18), 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+.if-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.35rem;
+}
+.if-card-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.if-card-icon { font-size: 1em; opacity: 0.9; }
+.if-card-spin, .if-card-updates, .if-card-samples, .if-card-time {
+  font-size: 0.72em;
+  font-family: monospace;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.if-card-samples { padding: 1px 6px; }
+.if-card-time { margin-left: auto; }
+.if-card-x {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  margin: -6px -6px -6px 0;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.if-card-x:hover { color: var(--loss); background: rgba(var(--loss-rgb), 0.1); }
+.if-card-message {
+  display: block;
+  font-size: 1em;
+  line-height: 1.5;
+  color: var(--text);
+}
+/* Label colors by meaning, from existing tokens only. */
+.if-card[data-kind="gap"] .if-card-tag { color: var(--cold-orange); }
+.if-card[data-kind="trinity"] .if-card-tag { color: var(--win); }
+.if-card[data-kind="timing"] .if-card-tag,
+.if-card[data-kind="cycle-lock"] .if-card-tag { color: var(--blue); }
+
+.intel-feed-empty { height: auto; min-height: 140px; }
+
+/* Unread count on the SIGNAL chip; the chip itself opens the feed. */
+#ss-signal { cursor: pointer; border-radius: 4px; padding: 2px 4px; margin: 0 -4px; }
+#ss-signal:hover { background: rgba(var(--accent-rgb), 0.1); }
+.ss-chip-badge {
+  align-self: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Phone drawer: the feed is hidden on phones by app.css; this brings it
+   up as a full panel under the strip when the SIGNAL chip (or the
+   Insights tool) is tapped. */
+.if-drawer-head { display: none; }
+body.feed-drawer-open.layout-phone-land #intel-feed,
+body.feed-drawer-open.layout-phone-port #intel-feed {
+  display: block !important;
+  position: fixed;
+  inset: 28px 0 0 0;
+  z-index: 3500;
+  overflow-y: auto;
+  background: var(--bg);
+  padding: 0.6rem 0.75rem 1.5rem;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+body.feed-drawer-open.layout-phone-port #intel-feed { inset: 32px 0 0 0; }
+body.feed-drawer-open.layout-phone-land .if-drawer-head,
+body.feed-drawer-open.layout-phone-port .if-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+.if-drawer-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+.if-drawer-close {
+  min-height: 40px;
+  padding: 0 1rem;
+  font-weight: 700;
+  color: var(--bg);
+  background: var(--accent);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+body.feed-drawer-open .if-collapse { display: none; }
+/* The strip must stay above the drawer so the chip can close it. */
+body.feed-drawer-open #status-strip { z-index: 3600; }
+
+body[data-theme="paper"] .if-card[data-new],
+body[data-theme="paper"] .if-signal-banner { box-shadow: none; }
+
+/* ============================================================
+   PART 4 — TOOL BAR, MENU, HELP (js/guide.js)
+   ============================================================ */
+
+/* The table column must never shrink below its content: with the
+   container now exactly viewport-tall, flex shrink was squeezing this
+   block and its panels painted over the rows below it. */
+body.layout-tablet .rt-main-content,
+body.layout-desktop .rt-main-content { flex: 0 0 auto; }
+
+.rt-toolbar {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem 0.6rem;
+}
+.rt-toolbar .rt-extra-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0.35rem 0.8rem;
+  justify-content: center;
+  border-color: rgba(var(--accent-rgb), 0.28);
+  background: var(--surface);
+}
+.rt-toolbar .rt-extra-btn i { font-size: 0.95rem; color: var(--accent); }
+.rt-toolbar .rt-extra-btn span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--text);
+  white-space: nowrap;
+}
+/* app.css shrinks corner-button text to 0.3rem in short landscape; the
+   tool bar keeps readable labels. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .rt-toolbar .rt-extra-btn i { font-size: 0.85rem; }
+  .rt-toolbar .rt-extra-btn span { font-size: 0.72rem; }
+  .rt-toolbar .rt-extra-btn { min-height: 40px; }
+}
+
+.ss-btn-menu { border-color: var(--accent); }
+
+/* Setup screen: purpose + steps */
+.setup-purpose {
+  max-width: 34rem;
+  margin: 1rem auto 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.setup-steps {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+  margin: 1rem auto 0;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.setup-steps li { display: inline-flex; align-items: center; gap: 0.5rem; }
+.setup-steps li span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.setup-help-link {
+  margin-top: 0.9rem;
+  min-height: 40px;
+  padding: 0 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.setup-help-link:hover { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.08); }
+body.layout-phone-land:not(.locked) .setup-logo { max-width: 46%; }
+body.layout-phone-land:not(.locked) .setup-purpose { font-size: 0.75rem; margin-top: 0.5rem; line-height: 1.4; }
+body.layout-phone-land:not(.locked) .setup-steps { display: none; }
+body.layout-phone-land:not(.locked) .setup-help-link { margin-top: 0.5rem; min-height: 34px; font-size: 0.75rem; }
+
+/* Menu + Help sheets */
+.guide-overlay { z-index: 4000; align-items: flex-start; }
+.guide-menu, .guide-help { text-align: left; max-width: 640px; padding: 1.25rem 1.25rem 1.5rem; }
+.guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+  position: sticky;
+  top: -1.25rem;
+  margin-top: -1.25rem;
+  padding: 1.1rem 0 0.7rem;
+  background: var(--surface);
+  z-index: 2;
+}
+.guide-head h2 {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+.guide-x {
+  min-height: 40px;
+  padding: 0 1rem;
+  font-weight: 700;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.guide-x:hover { border-color: var(--accent); color: var(--accent); }
+
+.guide-menu-group { margin-bottom: 1rem; }
+.guide-menu-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 0.4rem;
+}
+.guide-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.35rem;
+  text-align: left;
+  color: var(--text);
+  font-family: var(--font-body);
+  background: rgba(var(--accent-rgb), 0.05);
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.guide-menu-item:hover { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.1); }
+.guide-menu-item:disabled { opacity: 0.45; cursor: default; }
+.guide-menu-item:disabled:hover { border-color: rgba(var(--accent-rgb), 0.18); background: rgba(var(--accent-rgb), 0.05); }
+.guide-menu-item i { flex: 0 0 26px; text-align: center; font-size: 1.1rem; color: var(--accent); }
+.guide-menu-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.guide-menu-text strong { font-size: 0.95rem; }
+.guide-menu-text span { font-size: 0.8rem; line-height: 1.4; color: var(--muted); }
+
+.guide-help h3 {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 1.4rem 0 0.6rem;
+}
+.guide-lead { font-size: 1rem; line-height: 1.6; color: var(--text); }
+.guide-steps { margin: 0; padding-left: 1.3rem; }
+.guide-steps li, .guide-list li {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--muted);
+  margin-bottom: 0.55rem;
+}
+.guide-steps li strong, .guide-list li strong { color: var(--text); }
+.guide-list { list-style: none; margin: 0; padding: 0; }
+.guide-list li { display: flex; align-items: flex-start; gap: 0.6rem; }
+.guide-list-plain li { display: list-item; margin-left: 1.1rem; list-style: disc; }
+.guide-note, .guide-legal { font-size: 0.82rem; line-height: 1.5; color: var(--muted); margin-top: 0.4rem; }
+.guide-legal { margin-top: 1.4rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.guide-foot { margin-top: 1.1rem; }
+
+.guide-signals { display: grid; gap: 0.45rem; }
+.guide-signal {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.guide-signal strong {
+  flex: 0 0 3.2rem;
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.guide-signal-bet { border-left-color: var(--win); }
+.guide-signal-bet strong { color: var(--win); }
+.guide-signal-stop { border-left-color: var(--loss); }
+.guide-signal-stop strong { color: var(--loss); }
+
+.guide-key, .guide-swatch {
+  flex: 0 0 26px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 3px;
+  background: var(--felt);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: monospace;
+  font-size: 0.7rem;
+  font-weight: 900;
+  color: #fff;
+}
+.guide-key-hit { color: var(--win); }
+.guide-swatch { border: 2px solid transparent; }
+.guide-swatch-final { border-color: var(--win); }
+.guide-swatch-next { border-color: var(--blue); }
+.guide-swatch-cold13 { border-color: var(--cold-orange); }
+.guide-swatch-cold20 { border-color: var(--cold-red); }
+
+/* Narrow phones: table history card wraps instead of truncating the name. */
+@media (max-width: 480px) {
+  .th-table-btn { flex-wrap: wrap; }
+  .th-table-main { flex: 1 1 100%; }
+  .th-table-stats { align-items: flex-start; flex-direction: row; flex-wrap: wrap; gap: 0.15rem 0.6rem; }
+}
+
+/* Tablet landscape: the feed used to own two thirds of the screen
+   (33vh table on top). With one card per finding it needs far less, so
+   the table takes the space and the feed sizes to its content, capped
+   at 40% of the height and scrolling inside itself. */
+@media (orientation: landscape) {
+  body.layout-tablet:not(.locked):not(.feed-hidden) #app-root {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  body.layout-tablet #intel-feed {
+    max-height: 40dvh;
+    border-top: 1px solid var(--line);
+    padding-top: 0.6rem;
+  }
+}
+
+/* Phone landscape: the strip already shows the spin count, so the big
+   TRACK # row is dropped and the remaining header rows are tightened.
+   That returns about 70px to the felt on a 390px-tall screen. */
+body.layout-phone-land .rt-spin-counter { display: none; }
+body.layout-phone-land .rt-bankroll-bar { padding: 0.15rem 0.5rem; }
+body.layout-phone-land .rt-br-item { flex-direction: row; align-items: baseline; gap: 0.35rem; justify-content: center; }
+body.layout-phone-land .rt-final8-bar { min-height: 28px; padding: 0.1rem 0.5rem; }
+body.layout-phone-land .rt-series-tracker { padding-top: 0.2rem; padding-bottom: 0.2rem; }
+
+/* Menu: signed-in account and sync state */
+.guide-account {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.guide-account strong { color: var(--text); font-size: 0.9rem; word-break: break-all; }
+
+/* Gate screen: account block above the membership offer */
+.gate-account { margin-bottom: 1.25rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); text-align: center; }
+.gate-account-who { margin-bottom: 0.5rem; color: var(--text); word-break: break-all; }
+.gate-account button.gate-link { background: none; border: none; cursor: pointer; font: inherit; width: 100%; }
+
+/* "Saved tables found on this device" question (js/sync.js) */
+.sync-ask {
+  position: fixed;
+  inset: 0;
+  z-index: 6000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.78);
+  overflow-y: auto;
+}
+.sync-ask-card {
+  width: 100%;
+  max-width: 480px;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid rgba(var(--accent-rgb), 0.4);
+  border-radius: 12px;
+  color: var(--text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.sync-ask-card h2 { font-family: var(--font-display); font-size: 1.15rem; color: var(--accent); margin-bottom: 0.75rem; }
+.sync-ask-card p { font-size: 0.95rem; line-height: 1.55; margin-bottom: 0.75rem; }
+.sync-ask-card strong { word-break: break-all; }
+.sync-ask-note { color: var(--muted); font-size: 0.85rem !important; }
+.sync-ask-row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.sync-ask-row button { flex: 1 1 180px; min-height: 48px; }
+.sync-ask-no {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.sync-ask-no:hover { border-color: var(--accent); }

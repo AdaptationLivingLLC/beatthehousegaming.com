@@ -10,6 +10,12 @@
 (function() {
   const BTHG = window.BTHG || {};
   const DB_NAME = 'bthg_roulette';
+  // Which set of saved data is open. '' is this device's original data.
+  // A second account signing in on the same browser gets its own space
+  // (its own database, session and settings), so two people sharing a
+  // device never see or mix each other's tables. Set by js/sync.js
+  // before anything is read.
+  let space = '';
   const DB_VERSION = 2;
   const SPIN_STORE = 'spins';
   const SESSION_STORE = 'sessions';
@@ -67,23 +73,23 @@
   // ---- Session Storage ----------------------------------------
   const Session = {
     save(data) {
-      LS.set('current_session', data);
+      LS.set('current_session' + space, data);
     },
     load() {
-      return LS.get('current_session', null);
+      return LS.get('current_session' + space, null);
     },
     clear() {
-      LS.remove('current_session');
+      LS.remove('current_session' + space);
     }
   };
 
   // ---- Settings Storage ---------------------------------------
   const Settings = {
     save(settings) {
-      LS.set('settings', settings);
+      LS.set('settings' + space, settings);
     },
     load() {
-      return LS.get('settings', {
+      return LS.get('settings' + space, {
         baseBet: 5,
         bankroll: 1000,
         payoutRatio: 35,
@@ -103,7 +109,7 @@
   function openDB() {
     return new Promise((resolve, reject) => {
       if (_db) { resolve(_db); return; }
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      const req = indexedDB.open(DB_NAME + space, DB_VERSION);
       req.onupgradeneeded = function(e) {
         const db = e.target.result;
         const oldVersion = e.oldVersion;
@@ -496,7 +502,17 @@
   BTHG.Storage = {
     LS, Access, Session, Settings,
     SpinDB, SeriesDB, CalibrationDB,
-    DataIO, AdminKeys, TableHistory
+    DataIO, AdminKeys, TableHistory,
+    // Shared connection for js/sync.js, so the database is only ever
+    // created and upgraded by the schema above.
+    openDB,
+    useSpace(next) {
+      next = next || '';
+      if (next === space) return;
+      space = next;
+      if (_db) { _db.close(); _db = null; }
+    },
+    get space() { return space; }
   };
 
   window.BTHG = BTHG;

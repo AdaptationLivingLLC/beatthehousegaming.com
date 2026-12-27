@@ -21,6 +21,10 @@
   const DAY_MS = 24 * 60 * 60 * 1000;
 
   // ---- Session token storage ----------------------------------
+  // True when this page load was unlocked by a signed-in account rather
+  // than an access key or the admin password.
+  let viaAccount = false;
+
   function getSessionToken() {
     try { return localStorage.getItem(SESSION_KEY); } catch { return null; }
   }
@@ -86,6 +90,9 @@
         return { success: false, message: data.error || 'Key verification failed' };
       }
       setSessionToken(data.session, new Date(data.expiresAt).getTime());
+      if (BTHG.Account && BTHG.Account.user && keyStr.trim().startsWith('BTHG-M-')) {
+        await BTHG.Account.linkMembership({ key: keyStr.trim() });
+      }
       return { success: true, days: data.durationDays, expiresAt: data.expiresAt };
     } catch (err) {
       return { success: false, message: 'Network error — try again' };
@@ -222,6 +229,23 @@
       clearAdminToken();
     }
 
+    // Signed-in account (email + password, Google or Apple). The owner
+    // account and accounts with an active membership get straight in.
+    if (BTHG.Account) {
+      const account = await BTHG.Account.load();
+      if (account.user && !account.access && getSessionToken()) {
+        // This browser already holds a member session: attach that
+        // membership to the account so it works on every device.
+        await BTHG.Account.linkMembership({ session: getSessionToken() });
+      }
+      if (BTHG.Account.hasAccess) {
+        viaAccount = true;
+        if (BTHG.Account.user.role === 'owner') markAsAdmin();
+        else BTHG.Storage.LS.set('is_admin_ui', false);
+        return true;
+      }
+    }
+
     const result = await verifySessionWithServer();
     if (result.valid) return true;
 
@@ -234,6 +258,18 @@
   function showGateScreen() {
     const root = document.getElementById('app-root');
     if (!root) return;
+    const signedIn = BTHG.Account && BTHG.Account.user;
+    const accountBlock = signedIn ? `
+          <div class="gate-account">
+            <p class="gate-account-who">Signed in as <strong>${BTHG.escapeHTML ? BTHG.escapeHTML(signedIn.email) : signedIn.email.replace(/[&<>"]/g, '')}</strong></p>
+            <p class="gate-note">This account has no active membership yet. Start the free trial below, or enter a membership key you already have and it will be attached to this account.</p>
+            <button type="button" id="gate-signout" class="gate-link manage-link">Sign out</button>
+          </div>` : `
+          <div class="gate-account">
+            <a class="btn-gold gate-link" href="/login.html">Sign in</a>
+            <a class="gate-link manage-link" href="/login.html?mode=signup">Create an account</a>
+            <p class="gate-note">Sign in to open the app and pick up your saved tables on any device.</p>
+          </div>`;
     root.innerHTML = `
       <div class="session-setup">
         <div class="setup-logo">
@@ -241,6 +277,7 @@
           <p class="setup-subtitle">Professional Roulette Analytics</p>
         </div>
         <div class="setup-form">
+          ${accountBlock}
           <p style="color:#FFCC1A;font-weight:700;margin-bottom:1rem;text-align:center;">3 days free, then $44.79 per month</p>
           <p class="gate-note">$39.99 membership + $4.80 service fee. Cancel before the trial ends to avoid the first charge.</p>
           <a class="btn-gold gate-link" href="/billing.html">Start a free trial</a>
@@ -270,6 +307,12 @@
         </div>
       </div>
     `;
+
+    const signOutBtn = document.getElementById('gate-signout');
+    if (signOutBtn) signOutBtn.addEventListener('click', async () => {
+      await BTHG.Account.signOut();
+      location.reload();
+    });
 
     const redeemBtn = document.getElementById('gate-redeem');
     redeemBtn.addEventListener('click', async () => {
@@ -343,11 +386,12 @@
     setTimeout(() => { banner.style.display = 'none'; }, 5000);
   }
 
-  function signOut() {
+  async function signOut() {
     clearSessionToken();
     clearAdminToken();
     BTHG.Storage.LS.set('is_admin_ui', false);
-    window.location.href = LANDING_PAGE;
+    if (BTHG.Account) await BTHG.Account.signOut();
+    window.location.href = viaAccount ? '/login.html' : LANDING_PAGE;
   }
 
   // ---- Public API ---------------------------------------------
@@ -367,6 +411,7 @@
     adminLogin,               // returns { success, message? }
     getAdminToken,
     getSessionToken,
+    usesAccount: () => viaAccount,
     signOut,
     STRIPE_LINK,
   };
