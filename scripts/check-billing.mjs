@@ -8,17 +8,31 @@ async function check(name, test) {
   try {
     flag(name, await test());
   } catch (error) {
-    flag(name, 'unavailable ' + (Number(error.statusCode) || 'connection or configuration error'));
+    const code = error.code || error.sourceError?.cause?.code;
+    const reason = /password authentication/i.test(error.message) ? 'database authentication'
+      : /connection string|invalid url/i.test(error.message) ? 'connection format'
+      : /endpoint.*(disabled|not found)|project.*disabled/i.test(error.message) ? 'inactive endpoint'
+      : /fetch/i.test(error.message) ? 'network' : 'configuration';
+    flag(name, 'unavailable ' + (Number(error.statusCode) || (/^[A-Z0-9_]{4,20}$/.test(code) ? code : reason)));
   }
 }
 flag('webhookSecretPresent', !!process.env.STRIPE_WEBHOOK_SECRET?.trim());
 flag('resendConfigured', !!process.env.RESEND_API_KEY?.trim());
+flag('neonHost', /[.]neon[.]tech$/i.test((() => { try { return new URL(process.env.DATABASE_URL.trim()).hostname; } catch { return ''; } })()));
 flag('liveMode', /^[rs]k_live_/.test(process.env.STRIPE_SECRET_KEY || ''));
 await Promise.all([
   check('database', async () => {
     const [schema] = await getSql()`SELECT to_regclass('public.access_keys') IS NOT NULL AS keys,
       to_regclass('public.revoked_sessions') IS NOT NULL AS revocations`;
     return { reachable: true, ...schema };
+  }),
+  check('mailDomain', async () => {
+    const result = await fetch('https://api.resend.com/domains', {
+      headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY.trim() },
+    });
+    if (!result.ok) return { readStatus: result.status };
+    const data = await result.json();
+    return { verified: data.data.some(d => d.name === 'beatthehousegaming.com' && d.status === 'verified') };
   }),
   check('account', async () => {
     const account = await getStripe().accounts.retrieveCurrent();
