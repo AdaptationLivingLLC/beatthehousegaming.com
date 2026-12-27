@@ -89,3 +89,20 @@ test('issued legacy keys keep their original signed format',()=>{
   assert.equal(verifyKey(key).jti,jti);
   assert.equal(verifyKey(key.replace('BTHG-','BTHG-X')),null);
 });
+
+test('an interrupted account link retries on delayed payment success', async () => {
+  const { setSqlForTests } = await import('../lib/db.js');
+  const paid = {...checkout, id:session+'A', subscription:'sub_async', client_reference_id:'u_'+'1'.repeat(24), payment_status:'paid'};
+  const delivery = event('checkout.session.async_payment_succeeded', paid);
+  setSqlForTests(async () => {throw new Error('temporary database outage')});
+  assert.equal((await send(delivery)).code,503);
+  let linked = false;
+  setSqlForTests(async (parts,...values) => {
+    if (parts[0].includes('INSERT INTO user_memberships')) {
+      linked = values[0] === paid.client_reference_id && values[1] === memberId(memberKey(paid.subscription));
+    }
+    return [{id:paid.client_reference_id}];
+  });
+  assert.equal((await send(delivery)).code,200);
+  assert.ok(linked);
+});

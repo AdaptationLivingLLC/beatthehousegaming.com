@@ -60,15 +60,31 @@
   if (location.hash === '#unavailable') {
     show('Checkout unavailable', 'Please try again later. Existing customers can still manage billing below.');
   } else if (session) confirm();
+  else if (location.hash === '#existing') {
+    show('Already linked', 'Your account already has access or a subscription. Check your app or manage your existing subscription below.');
+    el('open-app').hidden = false;
+  }
   else {
     if (location.hash === '#manage') el('manage').focus();
+    if (location.hash === '#continue') el('checkout').textContent = 'Continue to Stripe →';
+    const displayAccess = result => {
+      if (!result) return;
+      el('open-app').hidden = false;
+      if (result.state === 'owner') {
+        show('Owner access', 'You already have access to Roulette Breaker.');
+        return;
+      }
+      const label = result.canceling ? 'Access ends ' : result.state === 'trialing' ? 'Trial ends ' : 'Access through ';
+      show(result.state === 'trialing' ? 'Trial active' : 'Access active',label + new Date(result.expiresAt).toLocaleString() + '.');
+    };
+    fetch('/api/account?action=me').then(r => r.ok ? r.json() : null)
+      .then(data => displayAccess(data?.access)).catch(()=>{});
     let token;
     try { token = localStorage.getItem('bthg_session_v2'); } catch {}
     if (token) fetch('/api/verify-session',{method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'})
       .then(r=>r.ok ? r.json() : null).then(result => {
         if (!result?.valid) return;
-        const label = result.canceling ? 'Access ends ' : result.state === 'trialing' ? 'Trial ends ' : 'Access through ';
-        show(result.state === 'trialing' ? 'Trial active' : 'Access active',label + new Date(result.expiresAt).toLocaleString() + '.');
+        displayAccess(result);
       }).catch(()=>{});
   }
 })();

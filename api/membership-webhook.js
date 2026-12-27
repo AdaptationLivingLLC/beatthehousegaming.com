@@ -28,11 +28,10 @@ export default async function handler(req,res) {
     const handled = await applyEvent(event,members);
     // A buyer who started checkout while signed in carries their account
     // id in client_reference_id. Attach the membership to that account so
-    // signing in on any device unlocks the app. Failure here must not
-    // make Stripe retry an event that was already applied.
-    if (handled && event.type === 'checkout.session.completed') {
-      try { await linkCheckoutToUser(event.data.object); }
-      catch (error) { console.error('[membership] Account link failed',event.id,error.name); }
+    // Both writes are idempotent. Let Stripe retry a transient account DB
+    // failure, even if the buyer closed the tab before the return redirect.
+    if (handled && ['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)) {
+      await linkCheckoutToUser(event.data.object);
     }
     return res.status(200).json({received:true});
   } catch (error) {

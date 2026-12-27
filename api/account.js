@@ -58,9 +58,12 @@ function redirect(res, location) {
 /** JSON callers get JSON; form posts get sent to a page. */
 function answer(req, res, status, body, location) {
   if (wantsJson(req) || !location) return res.status(status).json(body);
+  if (wantsTrial(req) && location.startsWith('/login.html?')) location += '&next=trial';
   return redirect(res, location);
 }
 
+// Carry just the trial choice, never an arbitrary return URL.
+const wantsTrial = req => field(req, 'next') === 'trial';
 const loginPage = (params) => '/login.html?' + new URLSearchParams(params).toString();
 
 /** Browser-sent POSTs must come from this site (the session is a cookie). */
@@ -148,7 +151,7 @@ async function signup(req, res, ip) {
       await sql`INSERT INTO users (id, email) VALUES (${user.id}, ${email}) ON CONFLICT (email) DO NOTHING`;
       user = (await sql`SELECT id, email FROM users WHERE email = ${email} LIMIT 1`)[0];
     }
-    await sendVerifyEmail(user, hashPassword(password));
+    await sendVerifyEmail(user, hashPassword(password), wantsTrial(req));
   }
   return answer(req, res, 200, { ok: true, next: 'check_email' }, loginPage({ msg: 'check_email', email }));
 }
@@ -185,7 +188,7 @@ async function login(req, res, ip) {
   await recordLogin(ip, email, ok);
   if (!ok) return fail(401, 'Wrong email or password. If you just signed up, confirm your email first.', 'bad_credentials');
   await startSession(res, user);
-  return answer(req, res, 200, { ok: true }, '/app.html');
+  return answer(req, res, 200, { ok: true }, wantsTrial(req) ? '/billing.html#continue' : '/app.html');
 }
 
 async function forgot(req, res, ip) {
@@ -219,7 +222,7 @@ async function reset(req, res, ip) {
  RETURNING id, email, role, session_version`;
   if (!rows[0]) return answer(req, res, 400, { error: 'Account not found.' }, loginPage({ msg: 'link_invalid' }));
   await startSession(res, rows[0]);
-  return answer(req, res, 200, { ok: true }, '/app.html');
+  return answer(req, res, 200, { ok: true }, wantsTrial(req) ? '/billing.html#continue' : '/app.html');
 }
 
 // ---- Google / Apple ----

@@ -20,11 +20,19 @@
     provider_off: ['error', 'That sign-in option is not available yet. Use your email and password.'],
     provider_failed: ['error', 'Sign-in was cancelled or could not be confirmed. Try again.'],
     provider_unverified: ['error', 'That account has no confirmed email address, so it cannot be used to sign in here.'],
-    trial_needs_account: ['ok', 'Create your account first. Your free trial starts right after, and your membership will be tied to this login.'],
+    trial_needs_account: ['ok', 'Create your account first. Confirm your email and sign in to continue to Stripe. Your trial starts only after checkout.'],
     server_error: ['error', 'Something went wrong on our side. Try again in a moment.'],
   };
   const PANES = ['signin', 'signup', 'forgot', 'reset', 'verify'];
   const params = new URLSearchParams(location.search);
+  const trial = params.get('next') === 'trial';
+  if (trial) for (const form of document.querySelectorAll('form')) {
+    const next = document.createElement('input');
+    next.type = 'hidden';
+    next.name = 'next';
+    next.value = 'trial';
+    form.append(next);
+  }
   const el = (id) => document.getElementById(id);
 
   function show(mode) {
@@ -107,7 +115,7 @@
     .then((res) => (res.ok ? res.json() : null))
     .then((data) => {
       if (!data) return;
-      if (data.user && mode !== 'reset' && mode !== 'verify') { location.replace('/app.html'); return; }
+      if (data.user && mode !== 'reset' && mode !== 'verify') { location.replace(trial && !data.access ? '/billing.html#continue' : '/app.html'); return; }
       const on = data.providers || {};
       for (const group of document.querySelectorAll('.lg-providers')) {
         let any = false;

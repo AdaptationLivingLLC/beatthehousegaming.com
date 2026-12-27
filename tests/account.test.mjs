@@ -195,7 +195,7 @@ test('the free trial needs an account, and carries it into checkout', async () =
   assert.match(out.location, /^\/login\.html\?mode=signup/);
   const { cookie } = await call(account, { action: 'login', form: { email: 'player@example.com', password }, headers: { 'x-forwarded-for': '198.51.100.8' } });
   const signedIn = await call(startTrial, { method: 'GET', cookie });
-  assert.match(signedIn.location, /^https:\/\/buy\.stripe\.com\/test123\?client_reference_id=u_[a-f0-9]{24}&prefilled_email=player%40example\.com$/);
+  assert.match(signedIn.location, /^https:\/\/buy\.stripe\.com\/test123\?client_reference_id=u_[a-f0-9]{24}&locked_prefilled_email=player%40example\.com$/);
 });
 
 test('migration 002 applies through the production migration splitter', async () => {
@@ -223,4 +223,33 @@ test('the owner email gets owner access only after the address is confirmed', as
   const me = await call(account, { method: 'GET', action: 'me', cookie });
   assert.equal(me.body.access.role, 'owner'); assert.equal(me.body.user.role, 'owner');
   assert.equal((await call(appCode, { body: { account: true }, cookie })).status, 200);
+});
+
+test('trial intent survives signup and verification, subscribers and database failures never open new checkout', async () => {
+  const { default: startTrial } = await import('../api/start-trial.js');
+  const headers = { 'x-forwarded-for': '198.51.100.43' };
+  const email = 'trial@example.com';
+  const form = { email, password, next: 'trial' };
+  const signup = await call(account, { action:'signup', form, headers });
+  assert.match(signup.location, /next=trial/);
+  const token = lastLink(/verify=([a-f0-9]{64})&next=trial/);
+  const verified = await call(account, { action:'verify', form:{token,next:'trial'}, headers });
+  assert.match(verified.location, /msg=verified.*next=trial/);
+  const login = await call(account, { action:'login', form, headers });
+  assert.equal(login.location, '/billing.html#continue');
+  const cookie = login.cookie;
+  const userId = (await call(account,{action:'me', method:'GET',cookie})).body.user.id;
+  const check = async () => (await call(startTrial,{method:'GET',headers,cookie})).location;
+  assert.match(await check(), /client_reference_id=u_.*locked_prefilled_email=trial%40example.com/);
+  const key = memberId(memberKey('sub_returning'));
+  await members.change(key, () => ({checkedOut:true, offer:true, state:'past_due'}));
+  await linkCheckoutToUser({client_reference_id:userId,subscription:'sub_returning'});
+  assert.equal(await check(), '/billing.html#existing');
+  await members.change(key, s => ({...s,state:'trialing',trialEnd:Date.now()/1000+86400,periodEnd:Date.now()/1000+86400}));
+  assert.equal(await check(), '/billing.html#existing');
+  await members.change(key, s => ({...s,ended:true}));
+  assert.match(await check(), /^https:\/\/buy\.stripe\.com\//);
+  await pg.query('ALTER TABLE users RENAME TO unavailable_users');
+  try { assert.equal(await check(), '/billing.html#unavailable'); }
+  finally { await pg.query('ALTER TABLE unavailable_users RENAME TO users'); }
 });
