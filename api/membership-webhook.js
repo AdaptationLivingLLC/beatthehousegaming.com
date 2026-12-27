@@ -19,6 +19,10 @@ export default async function handler(req,res) {
     return res.status(400).end();
   }
   if (!event.livemode) return res.status(200).end();
+  // Before launch the shared account may already have non-BTHG payment events.
+  // No BTHG invoice mappings exist until the private store is connected.
+  if (!process.env.BLOB_READ_WRITE_TOKEN && /^(charge\.|radar\.|invoice_payment\.)/.test(event.type))
+    return res.status(200).end();
   try {
     await applyEvent(event,members);
     return res.status(200).json({received:true});

@@ -1,5 +1,6 @@
 (() => {
   const el = id => document.getElementById(id);
+  window.addEventListener("hashchange", () => { if (location.hash.startsWith("#checkout=")) location.reload(); });
   const checkout = new URLSearchParams(location.hash.slice(1)).get('checkout');
   const pending = 'bthg_pending_checkout';
   if (checkout) {
@@ -53,7 +54,9 @@
       el('copy').textContent = 'Copy the selected key';
     }
   };
-  if (session) confirm();
+  if (location.hash === '#unavailable') {
+    show('Checkout unavailable', 'Please try again later. Existing customers can still manage billing below.');
+  } else if (session) confirm();
   else {
     if (location.hash === '#manage') el('manage').focus();
     let token;
