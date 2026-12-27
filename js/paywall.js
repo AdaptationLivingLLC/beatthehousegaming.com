@@ -13,7 +13,7 @@
 (function() {
   const BTHG = window.BTHG;
   const Access = BTHG.Storage.Access;
-  const STRIPE_LINK = 'https://buy.stripe.com/28E14n41m1e9eCxeia9MY0d';
+  const STRIPE_LINK = '/billing.html';
   const LANDING_PAGE = 'index.html';
   const APP_PAGE = 'app.html';
   const SESSION_KEY = 'bthg_session_v2';
@@ -60,7 +60,7 @@
         body: JSON.stringify({}),
       });
       if (!res.ok) {
-        clearSessionToken();
+        if (res.status === 401) clearSessionToken();
         return { valid: false };
       }
       const data = await res.json();
@@ -76,7 +76,7 @@
       return { success: false, message: 'Invalid key format' };
     }
     try {
-      const res = await fetch('/api/verify-key', {
+      const res = await fetch(keyStr.trim().startsWith('BTHG-M-') ? '/api/membership' : '/api/verify-key', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key: keyStr.trim() }),
@@ -170,7 +170,7 @@
       if (remainingMs <= 0) {
         el.textContent = 'EXPIRED';
         el.style.color = '#ff3333';
-        clearSessionToken();
+        if (res.status === 401) clearSessionToken();
         setTimeout(() => { window.location.href = LANDING_PAGE + '?expired=1'; }, 2000);
         return;
       }

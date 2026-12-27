@@ -52,7 +52,7 @@
             <div style="flex:1;min-width:150px;">
               <label style="color:#aaa;font-size:0.85rem;display:block;margin-bottom:0.5rem;">Duration</label>
               <select id="key-duration" style="width:100%;padding:0.75rem;background:#1a1a1a;color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:6px;font-size:1rem;">
-                <option value="36500">Lifetime — $24.99 (paid equivalent)</option>
+                <option value="36500">Lifetime — complimentary</option>
                 <option value="1">1 Day — Demo</option>
                 <option value="3">3 Days — Trial</option>
                 <option value="7">7 Days — Extended Trial</option>

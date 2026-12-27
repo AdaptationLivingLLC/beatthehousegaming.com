@@ -1,2 +1,68 @@
-// The hosted portal handles email verification independently of app access.
-if (location.hash === '#manage') document.getElementById('manage').focus();
+(() => {
+  const el = id => document.getElementById(id);
+  const checkout = new URLSearchParams(location.hash.slice(1)).get('checkout');
+  const pending = 'bthg_pending_checkout';
+  if (checkout) {
+    history.replaceState(null,'',location.pathname);
+    if (/^cs_live_[a-zA-Z0-9]{16,220}$/.test(checkout)) {
+      try { sessionStorage.setItem(pending,checkout); } catch {}
+    }
+  }
+  let session = checkout;
+  try { session ||= sessionStorage.getItem(pending); } catch {}
+  const show = (title, description) => {
+    el('offer').hidden = true;
+    el('confirmed').hidden = false;
+    el('status').textContent = title;
+    el('status-body').textContent = description;
+  };
+  async function confirm() {
+    el('retry').hidden = true;
+    show('Confirming access…', 'We’re waiting for Stripe to confirm your membership. Please keep this page open.');
+    for (let n=0; n<10; n++) {
+      try {
+        const res = await fetch('/api/membership',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checkout:session})});
+        const data = await res.json();
+        if (res.status === 200 && data.key && data.session) {
+          try {
+            localStorage.setItem('bthg_session_v2',data.session);
+            localStorage.setItem('bthg_session_v2_exp',String(Date.parse(data.expiresAt)));
+            sessionStorage.removeItem(pending);
+          } catch {}
+          show('Access confirmed', data.state === 'trialing' ?
+            'Your free trial ends ' + new Date(data.expiresAt).toLocaleString() + '. Then $44.79 monthly unless you cancel.' :
+            'Your Roulette Breaker membership is active.');
+          el('access').hidden = false;
+          el('member-key').value = data.key;
+          return;
+        }
+        if (res.status !== 202 && res.status !== 503) break;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve,2500));
+    }
+    show('Check membership', 'We could not confirm access yet. Please check again or contact support with your checkout email. Do not start a second subscription.');
+    el('retry').hidden = false;
+  }
+  el('retry').onclick = confirm;
+  el('copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(el('member-key').value);
+      el('copy').textContent = 'Key copied';
+    } catch {
+      el('member-key').select();
+      el('copy').textContent = 'Copy the selected key';
+    }
+  };
+  if (session) confirm();
+  else {
+    if (location.hash === '#manage') el('manage').focus();
+    let token;
+    try { token = localStorage.getItem('bthg_session_v2'); } catch {}
+    if (token) fetch('/api/verify-session',{method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'})
+      .then(r=>r.ok ? r.json() : null).then(result => {
+        if (!result?.valid) return;
+        const label = result.canceling ? 'Access ends ' : result.state === 'trialing' ? 'Trial ends ' : 'Access through ';
+        show(result.state === 'trialing' ? 'Trial active' : 'Access active',label + new Date(result.expiresAt).toLocaleString() + '.');
+      }).catch(()=>{});
+  }
+})();

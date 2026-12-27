@@ -4,6 +4,8 @@
 // still valid. Checks signature, expiration, and revocation list.
 // ============================================================
 
+import { members } from '../lib/member-store.js';
+import { entitlement } from '../lib/members.js';
 import { getSql } from '../lib/db.js';
 import { verifySessionToken } from '../lib/auth.js';
 import { enforceRateLimit } from '../lib/ratelimit.js';
@@ -30,6 +32,12 @@ export default async function handler(req, res) {
     const payload = await verifySessionToken(token);
     if (!payload) {
       return res.status(401).json({ valid: false, error: 'Invalid session' });
+    }
+
+    if (payload.role === 'member' && /^member-[a-f0-9]{64}$/.test(payload.jti)) {
+      const access = entitlement(await members.read(payload.jti));
+      if (!access) return res.status(401).json({valid:false,error:'Membership is inactive'});
+      return res.status(200).json({valid:true, role:'member', ...access});
     }
 
     // Check revocation list — allows emergency logout of a specific key
@@ -62,7 +70,7 @@ export default async function handler(req, res) {
       expiresAt: key.expires_at,
     });
   } catch (err) {
-    console.error('[verify-session] error:', err.message);
+    console.error('[verify-session] error:', err.name);
     return res.status(500).json({ error: 'Internal error' });
   }
 }

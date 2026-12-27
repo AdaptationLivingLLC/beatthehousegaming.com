@@ -1901,7 +1901,7 @@
                  ============================================= -->
             <section class="key-entry-section">
                 <h3>Have an Access Key?</h3>
-                <p style="color:var(--text-muted); margin-bottom:0.5rem;">If you received a key from the owner, paste it below to unlock.</p>
+                <p style="color:var(--text-muted); margin-bottom:0.5rem;">Paste your private membership or access key below.</p>
                 <div class="key-input-wrap">
                     <input type="text" id="access-key-input" class="key-input" placeholder="BTHG-XXXX-XXXX-XXXX...">
                     <button id="btn-redeem-key" class="key-submit">Unlock</button>
@@ -2099,7 +2099,7 @@
 
                     const result = await BTHG.Paywall.redeemKey(key);
                     if (result.success) {
-                        msgEl.textContent = 'Access granted for ' + result.days + ' day(s)! Redirecting...';
+                        msgEl.textContent = "Access confirmed. Opening Roulette Breaker…";
                         msgEl.style.color = '#5EFF00';
                         setTimeout(function() {
                             window.location.href = 'app.html';
