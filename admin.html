@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="referrer" content="same-origin">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Admin | Beat The House Gaming</title>
+  <link rel="icon" href="/images/bthg-favicon.jpg">
+  <link rel="stylesheet" href="/css/admin.css">
+  <script src="/js/admin.js" defer></script>
+</head>
+<body>
+
+<!-- ADMIN SIGN-IN (its own password; no customer account opens this page) -->
+<main class="ad-gate" id="ad-gate" hidden>
+  <form class="ad-gate-card" id="ad-login" autocomplete="on">
+    <p class="ad-eyebrow">Beat The House Gaming</p>
+    <h1>Admin</h1>
+    <p class="ad-gate-note">Enter the admin password. This is separate from any customer sign-in.</p>
+    <input type="text" name="username" value="admin" autocomplete="username" hidden>
+    <label for="ad-pass">Admin password</label>
+    <input id="ad-pass" name="password" type="password" autocomplete="current-password" required autofocus>
+    <p class="ad-error" id="ad-login-error" role="alert" hidden></p>
+    <button type="submit" class="ad-btn ad-btn-primary" id="ad-login-btn">Sign in</button>
+  </form>
+</main>
+
+<!-- PORTAL -->
+<div class="ad-shell" id="ad-shell" hidden>
+  <header class="ad-top">
+    <div class="ad-brand">BTHG <span>Admin</span></div>
+    <div class="ad-top-right">
+      <label class="ad-range" for="ad-days">Period
+        <select id="ad-days">
+          <option value="7">Last 7 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="90">Last 90 days</option>
+        </select>
+      </label>
+      <button type="button" class="ad-btn" id="ad-refresh">Refresh</button>
+      <button type="button" class="ad-btn" id="ad-signout">Sign out</button>
+    </div>
+  </header>
+  <nav class="ad-nav" id="ad-nav" aria-label="Sections"></nav>
+  <main class="ad-main" id="ad-main" aria-live="polite"></main>
+</div>
+
+<noscript><p style="padding:2rem;color:#fff">The admin portal needs JavaScript.</p></noscript>
+</body>
+</html>

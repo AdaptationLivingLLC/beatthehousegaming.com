@@ -3,6 +3,7 @@ import { members } from '../lib/member-store.js';
 import { enforceRateLimit } from '../lib/ratelimit.js';
 import { getClientIp } from '../lib/security.js';
 import { getUser } from '../lib/accounts.js';
+import { record } from '../lib/analytics.js';
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
@@ -33,6 +34,7 @@ export default async function handler(req,res) {
           return res.status(302).end();
         }
         const target=url+'?'+new URLSearchParams({client_reference_id:user.id,prefilled_email:user.email});
+        await record(req,'event','trial_start');
         res.setHeader('Location',target);
         return res.status(302).end();
       }

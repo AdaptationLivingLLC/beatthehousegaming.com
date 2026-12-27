@@ -18,5 +18,5 @@ for (const file of readdirSync('.')) {
   if (/\.(html|mp4|m4a|txt|xml|webp|pdf)$/i.test(file) || ['images','css'].includes(file))
     cpSync(file, output+'/'+file, {recursive:true});
 }
-for (const file of ['utils','storage','paywall','boot-guard','admin-keygen','ui-shell','billing','launch','account','sync','login'])
+for (const file of ['utils','storage','paywall','boot-guard','admin-keygen','ui-shell','billing','launch','account','sync','login','track','admin'])
   cpSync('js/'+file+'.js',output+'/js/'+file+'.js');

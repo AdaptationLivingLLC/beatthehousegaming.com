@@ -17,6 +17,8 @@
 //   POST link            attach a membership key to the signed-in account
 //   POST sync-pull       synced data newer than a cursor
 //   POST sync-push       upload changed records
+//   POST hit             page view from js/track.js (site analytics)
+//   *    admin-...       admin portal, separate admin sign-in only (lib/admin.js)
 //
 // The login, signup and reset forms are ordinary HTML forms, so the
 // browser's password manager sees a real submission followed by a page
@@ -28,13 +30,15 @@ import { enforceRateLimit } from '../lib/ratelimit.js';
 import { getClientIp, hashPassword, verifyPassword, validateEmail } from '../lib/security.js';
 import { members } from '../lib/member-store.js';
 import { memberId } from '../lib/members.js';
-import { verifySessionToken } from '../lib/auth.js';
+import { verifySessionToken, requireAdmin } from '../lib/auth.js';
+import { record, recordView } from '../lib/analytics.js';
 import {
   getUser, resolveAccess, startSession, endSession, newUserId, linkMembership,
   consumeAuthToken, sendVerifyEmail, sendResetEmail, sendExistingAccountEmail,
   loginBlocked, recordLogin,
 } from '../lib/accounts.js';
 import { enabledProviders, beginSignIn, completeSignIn } from '../lib/oauth.js';
+import { adminAction } from '../lib/admin.js';
 
 const SYNC_STORES = new Set(['spins', 'completed_series', 'calibrations', 'kv']);
 const MAX_PUSH = 200;
@@ -80,6 +84,14 @@ export default async function handler(req, res) {
   const action = String(req.query?.action || '');
   const ip = getClientIp(req);
   try {
+    // Admin portal actions (lib/admin.js). These accept ONLY the separate
+    // admin sign-in (admin password -> short-lived admin token). No
+    // customer account, including the owner's, can reach them.
+    if (action.startsWith('admin-')) {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      return await adminAction(req, res, action);
+    }
     if (req.method === 'GET') {
       if (action === 'me') return await me(req, res);
       // Old-style link: send it to the page with the Confirm button.
@@ -95,6 +107,10 @@ export default async function handler(req, res) {
     // protected by the state cookie instead of the origin check.
     if (action === 'oauth-callback') return await oauthCallback(req, res);
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Cross-site request refused' });
+    if (action === 'hit') {
+      if (enforceRateLimit(req, res, 'hit:' + ip, 90, 60 * 1000)) { await recordView(req); res.statusCode = 204; res.end(); }
+      return;
+    }
     if (action === 'signup') return await signup(req, res, ip);
     if (action === 'verify') return await verify(req, res);
     if (action === 'login') return await login(req, res, ip);
@@ -149,6 +165,7 @@ async function signup(req, res, ip) {
       user = (await sql`SELECT id, email FROM users WHERE email = ${email} LIMIT 1`)[0];
     }
     await sendVerifyEmail(user, hashPassword(password));
+    await record(req, 'event', 'signup');
   }
   return answer(req, res, 200, { ok: true, next: 'check_email' }, loginPage({ msg: 'check_email', email }));
 }
@@ -165,6 +182,7 @@ async function verify(req, res) {
      WHERE id = ${used.userId} AND email_verified_at IS NULL
  RETURNING email`;
   const email = rows[0]?.email || '';
+  if (email) await record(req, 'event', 'email_confirmed');
   return answer(req, res, 200, { ok: true }, loginPage(email ? { msg: 'verified', email } : { msg: 'verified' }));
 }
 
@@ -185,6 +203,7 @@ async function login(req, res, ip) {
   await recordLogin(ip, email, ok);
   if (!ok) return fail(401, 'Wrong email or password. If you just signed up, confirm your email first.', 'bad_credentials');
   await startSession(res, user);
+  await record(req, 'event', 'login');
   return answer(req, res, 200, { ok: true }, '/app.html');
 }
 
@@ -269,6 +288,7 @@ async function oauthCallback(req, res) {
       ON CONFLICT (provider, subject) DO NOTHING`;
   }
   await startSession(res, user);
+  await record(req, 'event', 'login');
   return redirect(res, '/app.html');
 }
 

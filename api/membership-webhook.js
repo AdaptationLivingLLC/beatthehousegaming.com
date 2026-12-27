@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { applyEvent } from '../lib/members.js';
 import { members, memberStoreKind } from '../lib/member-store.js';
 import { linkCheckoutToUser } from '../lib/accounts.js';
+import { recordSystem } from '../lib/analytics.js';
 
 export const config = { api:{bodyParser:false} };
 
@@ -31,7 +32,7 @@ export default async function handler(req,res) {
     // signing in on any device unlocks the app. Failure here must not
     // make Stripe retry an event that was already applied.
     if (handled && event.type === 'checkout.session.completed') {
-      try { await linkCheckoutToUser(event.data.object); }
+      try { if (await linkCheckoutToUser(event.data.object)) await recordSystem('membership_linked'); }
       catch (error) { console.error('[membership] Account link failed',event.id,error.name); }
     }
     return res.status(200).json({received:true});
