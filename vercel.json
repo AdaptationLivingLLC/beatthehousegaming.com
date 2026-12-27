@@ -98,12 +98,12 @@
     }
   ],
   "functions": {
-    "api/**/*.js": {
-      "maxDuration": 30
-    },
     "api/app-code.js": {
       "maxDuration": 30,
       "includeFiles": "js/*.js"
+    },
+    "api/**/*.js": {
+      "maxDuration": 30
     }
   },
   "buildCommand": "node scripts/build-web.mjs",
