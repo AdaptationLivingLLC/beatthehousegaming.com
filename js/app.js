@@ -84,20 +84,11 @@
   }
 
   async function init() {
-    // ACCESS IS OPEN — Stripe is disconnected, so there is NO paywall gate and
-    // no access-expiry timer. The app loads straight into setup. All session
-    // data persists locally on the device (IndexedDB + localStorage).
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('admin')) {
-      const adminHandled = await BTHG.AdminKeygen.initAdminPanel();
-      if (adminHandled) return;
-    }
-
     // Continue-from-previous-session removed: consecutive spin tracking only
     // works start-to-finish — a gap in the middle ruins the read — so we always
     // begin a fresh session. Past spins + series records stay in IndexedDB and
     // are used only as historical data for calibration.
-    showSessionSetup();
+    await showSessionSetup();
   }
 
   async function showSessionSetup() {
@@ -1913,15 +1904,7 @@
     }
   }
 
-  // ---- Boot ---------------------------------------------------
-  document.addEventListener('DOMContentLoaded', () => {
-    init().catch((err) => {
-      console.error('Bootstrap failed:', err);
-      // No paywall — on any failure, surface setup so the user is never blocked.
-      try { showSessionSetup(); } catch (e) { console.error(e); }
-    });
-  });
-
+  // launch.js boots the app after the server authorizes the session.
   BTHG.App = { init, showSessionSetup };
   window.BTHG = BTHG;
 })();

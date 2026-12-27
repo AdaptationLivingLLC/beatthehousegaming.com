@@ -3,7 +3,12 @@
   "redirects": [
     {
       "source": "/:path*",
-      "has": [{ "type": "host", "value": "www.beatthehousegaming.com" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "www.beatthehousegaming.com"
+        }
+      ],
       "destination": "https://beatthehousegaming.com/:path*",
       "permanent": true
     },
@@ -11,6 +16,11 @@
       "source": "/bthg.html",
       "destination": "/",
       "permanent": true
+    },
+    {
+      "source": "/bthg-order.html",
+      "destination": "/billing.html",
+      "permanent": false
     }
   ],
   "headers": [
@@ -90,6 +100,12 @@
   "functions": {
     "api/**/*.js": {
       "maxDuration": 30
+    },
+    "api/app-code.js": {
+      "maxDuration": 30,
+      "includeFiles": "js/*.js"
     }
-  }
+  },
+  "buildCommand": "node scripts/build-web.mjs",
+  "outputDirectory": "dist"
 }

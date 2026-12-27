@@ -76,7 +76,7 @@
     <link rel="stylesheet" href="css/app.css">
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body>
+<body class="locked">
     <!-- Restore the saved theme before first paint, so there's no flash
          of the wrong theme while js/ui-shell.js waits for DOMContentLoaded.
          Mirrors the bthg_settings key Storage.Settings reads/writes. -->
@@ -146,25 +146,10 @@
     <script src="js/boot-guard.js"></script>
     <script src="js/utils.js"></script>
     <script src="js/storage.js"></script>
-    <script src="js/machine-profile.js"></script>
-    <script src="js/wheel-verifier.js"></script>
-    <script src="js/trinity.js"></script>
-    <script src="js/pattern-engine.js"></script>
-    <script src="js/cycle-watch.js"></script>
-    <script src="js/timing-engine.js"></script>
-    <script src="js/sector-logger.js"></script>
-    <script src="js/cycle-lock.js"></script>
-    <script src="js/intel-feed.js"></script>
     <script src="js/paywall.js"></script>
     <script src="js/admin-keygen.js"></script>
-    <script src="js/physics-core.js"></script>
-    <script src="js/series-engine.js"></script>
-    <script src="js/prediction-engine.js"></script>
-    <script src="js/calibration.js"></script>
-    <script src="js/bankroll.js"></script>
-    <script src="js/roulette-table.js"></script>
     <script src="js/ui-shell.js"></script>
-    <script src="js/app.js"></script>
+    <script src="js/launch.js" defer></script>
 <!-- Cookie Consent Banner -->
 <div id="consent-banner" style="display:none;position:fixed;bottom:0;left:0;right:0;background:rgba(10,10,10,0.97);color:#ccc;padding:1rem 1.5rem;text-align:center;z-index:99999;font-family:Inter,sans-serif;font-size:0.85rem;border-top:1px solid #333;backdrop-filter:blur(8px);">
     We use cookies for analytics to improve your experience.

@@ -3132,3 +3132,14 @@ body.feed-hidden.layout-desktop #app-root {
   padding: 0 0.3rem;
   margin-left: 0.35rem;
 }
+
+/* Keep the membership form accessible in both orientations before launch. */
+body.locked #status-strip, body.locked #rotate-prompt { display:none!important; }
+body.locked .app-header { display:flex;top:0; }
+body.locked #app-root { display:block;height:auto;margin-top:48px;padding-bottom:70px; }
+body.locked .session-setup { padding:20px 14px; min-height:calc(100svh - 60px); }
+body.locked .setup-form { padding:22px; }
+body.locked .css-logo { font-size:clamp(25px,7vw,44px); }
+.gate-note {font-size:14px;text-align:center;color:var(--muted);line-height:1.45;margin-bottom:16px}
+.gate-link {display:block;text-align:center;text-decoration:none}
+.manage-link {color:var(--accent);margin:18px auto 28px;font-size:15px}

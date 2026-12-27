@@ -61,7 +61,7 @@
       });
       if (!res.ok) {
         if (res.status === 401) clearSessionToken();
-        return { valid: false };
+        return { valid:false, offline: res.status !== 401 };
       }
       const data = await res.json();
       return data;
@@ -119,19 +119,6 @@
     return result.success;
   }
 
-  // ---- Payment success flow -----------------------------------
-  // After Stripe checkout completes, the webhook server-side creates
-  // the access key and emails it to the customer. The success URL
-  // from Stripe lands on the site with ?payment=success, which we
-  // use to show a "check your email" message, not to grant access
-  // directly (the email delivery is authoritative).
-  function handlePaymentSuccess() {
-    showMessage(
-      'Payment confirmed! Check your email for your access key. It will arrive within 60 seconds.',
-      'success'
-    );
-  }
-
   // ---- Sync-friendly access check ------------------------------
   // For pages that need an immediate yes/no before an async call
   // finishes (like the app render bootstrap), we do a best-effort
@@ -170,7 +157,7 @@
       if (remainingMs <= 0) {
         el.textContent = 'EXPIRED';
         el.style.color = '#ff3333';
-        if (res.status === 401) clearSessionToken();
+        clearSessionToken();
         setTimeout(() => { window.location.href = LANDING_PAGE + '?expired=1'; }, 2000);
         return;
       }
@@ -197,11 +184,6 @@
     if (isAppPage) {
       const root = document.getElementById('app-root');
       if (root) root.innerHTML = '';
-    }
-
-    if (params.get('payment') === 'success') {
-      handlePaymentSuccess();
-      window.history.replaceState({}, '', window.location.pathname);
     }
 
     const urlKey = params.get('key');
@@ -244,6 +226,7 @@
     if (result.valid) return true;
 
     showGateScreen();
+    if (result.offline) showMessage('Could not verify access. Retry before subscribing again.', 'warning');
     return false;
   }
 
@@ -258,9 +241,12 @@
           <p class="setup-subtitle">Professional Roulette Analytics</p>
         </div>
         <div class="setup-form">
-          <p style="color:#FFCC1A;font-weight:700;margin-bottom:1rem;text-align:center;">Access Required</p>
+          <p style="color:#FFCC1A;font-weight:700;margin-bottom:1rem;text-align:center;">3 days free, then $44.79 per month</p>
+          <p class="gate-note">$39.99 membership + $4.80 service fee. Cancel before the trial ends to avoid the first charge.</p>
+          <a class="btn-gold gate-link" href="/billing.html">Start a free trial</a>
+          <a class="gate-link manage-link" href="/billing.html#manage">Manage billing or cancel</a>
           <div class="setup-field">
-            <label>Enter Access Key</label>
+            <label for="gate-key">Already a member? Enter your key</label>
             <input type="text" id="gate-key" placeholder="BTHG-XXXX-XXXX..." autocomplete="off">
           </div>
           <button id="gate-redeem" class="btn-gold">Redeem Key</button>
