@@ -134,6 +134,9 @@
     }
   ],
   "functions": {
+    "api/ai.js": {
+      "maxDuration": 60
+    },
     "api/app-code.js": {
       "maxDuration": 30,
       "includeFiles": "js/*.js"
