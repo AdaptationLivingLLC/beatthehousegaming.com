@@ -436,3 +436,30 @@ test('model echoes of credentials, instructions or encoded frames are discarded'
   const [row] = await sql`SELECT COUNT(*) AS n FROM ai_runs WHERE user_id = ${u.id} AND result_text IS NOT NULL`;
   assert.equal(Number(row.n), 0);
 });
+
+test('the HTTP adapter counts identical inputs before generation and blocks an oversized count without charge', async () => {
+  const u = await funded();
+  const posts = [];
+  let count = prompts[0].maxInput + 1;
+  setAIForTests(null, async (url, init) => {
+    posts.push({ url, body: JSON.parse(init.body), signal: init.signal });
+    return Response.json(url.endsWith('/input_tokens') ? { input_tokens: count } : answer());
+  });
+  const blocked = await run(u);
+  assert.equal(blocked.status, 502);
+  assert.equal(blocked.body.allowance.dollarsLeft, '30.000000');
+  assert.equal(posts.length, 1);
+  count = 602;
+  assert.equal((await run(u)).status, 200);
+  assert.equal(posts.length, 3);
+  assert.ok(posts[1].url.endsWith('/v1/responses/input_tokens'));
+  assert.ok(posts[2].url.endsWith('/v1/responses'));
+  assert.equal(posts[1].signal, posts[2].signal);
+  const { model, instructions, input } = posts[2].body;
+  assert.deepEqual(posts[1].body, { model, instructions, input });
+  setAIForTests(null, async url => url.endsWith('/input_tokens') ? Response.json({ input_tokens: count }) :
+    Response.json({ usage: { input_tokens: 100 } }, { status: 400 }));
+  const failed = await run(u);
+  assert.equal(failed.status, 502);
+  assert.equal(failed.body.allowance.dollarsLeft, '29.997156');
+});
