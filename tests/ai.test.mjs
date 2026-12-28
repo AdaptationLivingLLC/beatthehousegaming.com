@@ -290,3 +290,149 @@ test('missing configuration disables generation or checkout without losing histo
   }
   assert.equal(calls, 0);
 });
+
+const { default: Stripe } = await import('stripe');
+const { default: membership } = await import('../api/membership-webhook.js');
+const { default: legacy } = await import('../api/stripe-webhook.js');
+const { PAYMENT_LINK, TAG } = await import('../lib/members.js');
+
+function session(u) {
+  return { id: 'cs_' + u.id, payment_link: 'plink_pack', payment_intent: 'pi_' + u.id,
+    mode: 'payment', payment_status: 'paid', status: 'complete', amount_total: 10000, currency: 'usd',
+    client_reference_id: u.id, customer_details: { email: u.email } };
+}
+
+function deliver(object, type = 'checkout.session.completed', handler = membership, livemode = true) {
+  const payload = JSON.stringify({ id: 'evt_local', created: Math.floor(Date.now() / 1000), type, data: { object }, livemode });
+  const secret = process.env[handler === membership ? 'BTHG_STRIPE_WEBHOOK_SECRET' : 'STRIPE_WEBHOOK_SECRET'];
+  const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret });
+  return call(handler, { raw: Buffer.from(payload), headers: { 'stripe-signature': signature } });
+}
+
+test('only a live paid pack grants once, records once and is revoked by a matching refund without a member store', async () => {
+  const u = await member(), s = session(u);
+  assert.equal((await deliver(s, undefined, membership, false)).status, 200);
+  for (const diff of [{ payment_link: 'plink_else' }, { payment_status: 'unpaid' }, { mode: 'subscription' }]) {
+    assert.equal((await deliver({ ...s, ...diff })).status, 200);
+  }
+  assert.ok(!await currentPack(u.id));
+  assert.equal((await deliver(s)).status, 200);
+  assert.equal((await deliver(s)).status, 200);
+  const rows = await sql`SELECT * FROM ai_credits WHERE user_id = ${u.id}`;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].source, 'stripe');
+  assert.equal((await sql`SELECT * FROM site_events WHERE name = 'ai_purchase'`).length, 1);
+  assert.equal((await sql`SELECT * FROM user_memberships WHERE user_id = ${u.id}`).length, 0);
+  delete process.env.BTHG_MEMBER_STORE;
+  try {
+    assert.equal((await deliver({ payment_intent: 'pi_other', refunded: true }, 'charge.refunded')).status, 200);
+    assert.ok(await currentPack(u.id));
+    assert.equal((await deliver({ payment_intent: s.payment_intent, refunded: true }, 'charge.refunded')).status, 200);
+  } finally { process.env.BTHG_MEMBER_STORE = 'postgres'; }
+  assert.equal((await deliver(s)).status, 200);
+  assert.equal((await run(u)).status, 402);
+  assert.equal((await sql`SELECT status FROM ai_credits WHERE user_id = ${u.id}`)[0].status, 'refunded');
+  assert.equal(calls, 0);
+});
+
+test('failed or invalid grants request Stripe retries and a genuine membership still links', async () => {
+  const u = await member(), s = session(u);
+  assert.equal((await deliver({ ...s, client_reference_id: 'invalid' })).status, 503);
+  assert.equal((await deliver({ ...s, client_reference_id: newUserId() })).status, 503);
+  setSqlForTests((parts, ...values) => {
+    if (parts[0].includes('INSERT INTO ai_credits')) throw new Error('temporary');
+    return sql(parts, ...values);
+  });
+  try { assert.equal((await deliver(s)).status, 503); } finally { setSqlForTests(sql); }
+  assert.ok(!await currentPack(u.id));
+  const sub = { ...s, mode: 'subscription', payment_link: PAYMENT_LINK, metadata: { integration: TAG }, subscription: 'sub_test_ai' };
+  assert.equal((await deliver(sub)).status, 200);
+  assert.equal((await sql`SELECT * FROM user_memberships WHERE user_id = ${u.id}`).length, 1);
+  assert.ok(!await currentPack(u.id));
+});
+
+test('the legacy webhook never issues a key or sends mail for an analysis pack', async () => {
+  const s = session(await member());
+  const before = mail.length;
+  const response = await deliver(s, undefined, legacy);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.handled, false);
+  assert.equal((await sql`SELECT * FROM access_keys WHERE stripe_session_id = ${s.id}`).length, 0);
+  assert.equal(mail.length, before);
+});
+
+const { default: account } = await import('../api/account.js');
+const { issueAdminToken } = await import('../lib/auth.js');
+
+test('all five admin actions require a separate token, report totals and omit answers and images', async () => {
+  const u = await member(), ordinary = await member('user');
+  const headers = { authorization: 'Bearer ' + await issueAdminToken() };
+  const admin = (action, body) => call(account, { action: 'admin-ai-' + action, method: body ? 'POST' : 'GET', body, headers });
+  for (const action of ['overview', 'users', 'runs', 'grant', 'void']) {
+    for (const customer of [ordinary, u]) {
+      const response = await call(account, { action: 'admin-ai-' + action, cookie: customer.cookie,
+        method: ['grant', 'void'].includes(action) ? 'POST' : 'GET', body: { id: u.id } });
+      assert.equal(response.status, 401);
+    }
+  }
+  const before = (await admin('overview')).body;
+  const granted = await admin('grant', { id: u.id });
+  assert.equal(granted.status, 200);
+  assert.equal((await run(u)).status, 200);
+  const paid = await member();
+  assert.equal((await deliver(session(paid))).status, 200);
+  const overview = (await admin('overview')).body;
+  assert.equal(overview.packsSold, before.packsSold + 1);
+  assert.equal(overview.activePacks, before.activePacks + 2);
+  assert.equal(overview.runs7, before.runs7 + 1);
+  assert.equal(overview.runs30, before.runs30 + 1);
+  assert.equal(overview.revenue, '100.000000');
+  const [total] = await sql`SELECT SUM(cost_micros) AS cost FROM ai_runs`;
+  assert.equal(overview.margin, dollars(100000000n - BigInt(total.cost)));
+  const users = (await admin('users')).body.users;
+  const report = users.find(r => r.id === u.id);
+  assert.equal(report.packsBought, 0);
+  assert.equal(report.dollarsUsed, '0.002594');
+  assert.equal(report.tokensLeft, 249299);
+  assert.deepEqual(report.activeCredits, [granted.body.creditId]);
+  const runs = (await admin('runs')).body.runs;
+  assert.ok(runs.some(r => r.email === u.email && r.cost === '0.002594'));
+  assert.ok(runs.length <= 200);
+  const reports = JSON.stringify([overview, users, runs]);
+  assert.ok(!reports.includes('The rim is clear.') && !reports.includes(frame));
+  assert.equal((await admin('void', { creditId: granted.body.creditId })).status, 200);
+  assert.equal((await run(u)).status, 402);
+});
+
+test('an account is limited to six attempts per minute', async () => {
+  const u = await funded();
+  for (let i = 0; i < 6; i++) assert.equal((await run(u)).status, 200);
+  assert.equal((await run(u)).status, 429);
+  assert.equal(calls, 6);
+});
+
+test('provider overages are recorded and warned about without exposing content or overrunning the pack', async () => {
+  const u = await funded(), warnings = [];
+  await sql`UPDATE ai_credits SET budget_micros = ${String(minimum.cost)}, token_cap = ${minimum.tokens} WHERE id = ${u.credit}`;
+  const warn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  setAIForTests(() => ({ ...answer(), usage: { input_tokens: 3000, output_tokens: 380 } }));
+  try { assert.equal((await run(u)).status, 200); } finally { console.warn = warn; }
+  assert.deepEqual(warnings, [['[ai] Usage exceeded reservation']]);
+  const [pack] = await sql`SELECT * FROM ai_credits WHERE id = ${u.credit}`;
+  assert.equal(BigInt(pack.spent_micros), minimum.cost);
+  assert.equal(Number(pack.tokens_used), minimum.tokens);
+  assert.equal((await get(u, 'history')).body.runs[0].costDollars, '0.011680');
+});
+
+test('model echoes of credentials, instructions or encoded frames are discarded', async () => {
+  const u = await funded();
+  for (const text of [process.env.OPENAI_API_KEY, prompts[0].instruction, frame]) {
+    setAIForTests(() => ({ ...answer(), output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }));
+    const response = await run(u);
+    assert.equal(response.status, 502);
+    assert.ok(!JSON.stringify(response).includes(text));
+  }
+  const [row] = await sql`SELECT COUNT(*) AS n FROM ai_runs WHERE user_id = ${u.id} AND result_text IS NOT NULL`;
+  assert.equal(Number(row.n), 0);
+});

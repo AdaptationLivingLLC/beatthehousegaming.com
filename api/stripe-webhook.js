@@ -10,6 +10,7 @@ import { getSql } from '../lib/db.js';
 import { verifyWebhookSignature } from '../lib/stripe.js';
 import { generateKey } from '../lib/keys.js';
 import { sendAccessKeyEmail } from '../lib/mail.js';
+import { isPackCheckout } from '../lib/ai.js';
 
 // Vercel needs the raw body for Stripe signature verification.
 // Disable automatic body parsing so we can read the raw bytes.
@@ -54,6 +55,7 @@ export default async function handler(req, res) {
     }
 
     const session = event.data.object;
+    if (isPackCheckout(session)) return res.status(200).json({ received: true, handled: false });
     const sessionId = session.id;
     const customerEmail = session.customer_details?.email || session.customer_email;
 

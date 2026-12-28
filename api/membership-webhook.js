@@ -3,6 +3,7 @@ import { applyEvent } from '../lib/members.js';
 import { members, memberStoreKind } from '../lib/member-store.js';
 import { linkCheckoutToUser } from '../lib/accounts.js';
 import { recordSystem } from '../lib/analytics.js';
+import { handlePackEvent } from '../lib/ai.js';
 
 export const config = { api:{bodyParser:false} };
 
@@ -21,11 +22,11 @@ export default async function handler(req,res) {
     return res.status(400).end();
   }
   if (!event.livemode) return res.status(200).end();
-  // Before launch the shared account may already have non-BTHG payment events.
-  // No BTHG invoice mappings exist until a membership store is connected.
-  if (!memberStoreKind() && /^(charge\.|radar\.|invoice_payment\.)/.test(event.type))
-    return res.status(200).end();
   try {
+    if (await handlePackEvent(event)) return res.status(200).json({received:true});
+    // No BTHG invoice mappings exist until a membership store is connected.
+    if (!memberStoreKind() && /^(charge\.|radar\.|invoice_payment\.)/.test(event.type))
+      return res.status(200).end();
     const handled = await applyEvent(event,members);
     // A buyer who started checkout while signed in carries their account
     // id in client_reference_id. Attach the membership to that account so

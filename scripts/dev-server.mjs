@@ -51,6 +51,21 @@ for (const file of readdirSync(join(root, 'migrations')).filter(f => f.endsWith(
 const db = await import(pathToFileURL(join(root, 'lib/db.js')).href);
 db.setSqlForTests(sql);
 
+const devAI = process.env.BTHG_DEV_AI === '1';
+delete process.env.OPENAI_API_KEY;
+if (devAI) {
+  Object.assign(process.env, {
+    OPENAI_API_KEY: randomBytes(32).toString('hex'), BTHG_AI_MODEL: 'local-only',
+    BTHG_AI_PRICE_INPUT_PER_MTOK: '2', BTHG_AI_PRICE_OUTPUT_PER_MTOK: '9',
+    BTHG_AI_PAYMENT_URL: `http://127.0.0.1:${PORT}/__dev/ai-checkout`, BTHG_AI_PAYMENT_LINK_ID: 'plink_local',
+  });
+  const { setAIForTests } = await import('../lib/ai.js');
+  setAIForTests(() => ({
+    status: 'completed', usage: { input_tokens: 640, output_tokens: 92 },
+    output: [{ type: 'message', content: [{ type: 'output_text', text: 'Local test only. No images were analyzed and no payment was taken.' }] }],
+  }));
+}
+
 // Dev-only owner login for automated checks: owner@dev.test / dev-owner-password
 if (process.env.BTHG_DEV_OWNER === '1') {
   await pg.query(
@@ -166,6 +181,21 @@ const server = http.createServer(async (req, res) => {
       url.searchParams.set('provider', callback[1]);
     }
     if (url.pathname.startsWith('/__dev/idp/')) return await devIdp(req, res, url);
+    if (devAI && url.pathname === '/__dev/ai-checkout') {
+      return res.end('Local checkout only. No payment was taken.');
+    }
+    if (devAI && url.pathname === '/__dev/ai-grant') {
+      decorate(req, res, url);
+      if (req.method !== 'POST') return res.status(405).end();
+      if ((req.headers.origin && req.headers.origin !== url.origin) ||
+          (req.headers['sec-fetch-site'] && !['none', 'same-origin'].includes(req.headers['sec-fetch-site']))) return res.status(403).end();
+      const { getUser } = await import('../lib/accounts.js');
+      const { grantPack } = await import('../lib/ai.js');
+      const user = await getUser(req);
+      if (!user) return res.status(401).end();
+      const credit = await grantPack(user.id, null, 'admin');
+      return res.json({ creditId: credit.id });
+    }
     if (url.pathname === '/__dev/member') {
       // Creates a trialing membership the way the Stripe webhook would, and returns its key.
       const { members } = await import(pathToFileURL(join(root, 'lib/member-store.js')).href);
