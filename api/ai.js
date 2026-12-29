@@ -1,7 +1,7 @@
 import { getUser, resolveAccess } from '../lib/accounts.js';
 import { getSql } from '../lib/db.js';
 import { enforceRateLimit } from '../lib/ratelimit.js';
-import { aiConfig, allowance, analyze, currentPack, dollars, reserve, settle } from '../lib/ai.js';
+import { aiConfig, allowance, analyze, checkoutReady, currentPack, dollars, hasUpgrade, reserve, settle } from '../lib/ai.js';
 import { estimate, menu, modelRequest, prompts, validateRun } from '../lib/ai-prompts.js';
 
 export const config = { api: { bodyParser: false } };
@@ -82,6 +82,8 @@ export default async function handler(req, res) {
     if (action === 'buy') {
       const url = settings.paymentUrl;
       if (!url) return fail(res, 503, 'Purchases are unavailable.');
+      if (await hasUpgrade(user.id)) return fail(res, 409, 'This account already has an upgrade.');
+      if (!await checkoutReady(settings)) return fail(res, 503, 'Purchases are unavailable.');
       url.searchParams.set('client_reference_id', user.id);
       url.searchParams.set('prefilled_email', user.email);
       res.setHeader('Location', url.toString());
@@ -89,7 +91,7 @@ export default async function handler(req, res) {
     }
     const pack = await currentPack(user.id);
     if (action === 'status') return res.status(200).json({
-      available: settings.available, purchasable: !!settings.paymentUrl,
+      available: settings.available, purchasable: !!settings.paymentUrl && !await hasUpgrade(user.id) && await checkoutReady(settings),
       allowance: allowance(pack), inProgress: !!pack?.reservation_id,
     });
     if (action === 'prompts') return res.status(200).json({ prompts: menu(settings, pack) });

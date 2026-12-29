@@ -57,6 +57,7 @@ if (devAI) {
   Object.assign(process.env, {
     OPENAI_API_KEY: randomBytes(32).toString('hex'), BTHG_AI_MODEL: 'local-only',
     BTHG_AI_PRICE_INPUT_PER_MTOK: '2', BTHG_AI_PRICE_OUTPUT_PER_MTOK: '9',
+    BTHG_AI_PRICE_ID: 'price_local', BTHG_AI_FEE_BPS: '0', BTHG_AI_FIXED_FEE_CENTS: '0', BTHG_AI_MAX_TAX_BPS: '0',
     BTHG_AI_PAYMENT_URL: `http://127.0.0.1:${PORT}/__dev/ai-checkout`, BTHG_AI_PAYMENT_LINK_ID: 'plink_local',
   });
   const { setAIForTests } = await import('../lib/ai.js');
@@ -194,6 +195,7 @@ const server = http.createServer(async (req, res) => {
       const user = await getUser(req);
       if (!user) return res.status(401).end();
       const credit = await grantPack(user.id, null, 'admin');
+      if (credit.duplicate) return res.status(409).json({ error: 'This account already has an upgrade.' });
       return res.json({ creditId: credit.id });
     }
     if (url.pathname === '/__dev/member') {

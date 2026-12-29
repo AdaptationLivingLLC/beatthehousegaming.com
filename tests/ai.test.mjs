@@ -6,7 +6,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { setSqlForTests } from '../lib/db.js';
 
 import { newUserId, startSession } from '../lib/accounts.js';
-import { aiConfig, quote, dollars, grantPack, currentPack, reserve, settle, setAIForTests } from '../lib/ai.js';
+import { aiConfig, quote, dollars, grantPack, currentPack, reserve, settle, setAIForTests,
+  monthlyMinimum, setBillingForTests } from '../lib/ai.js';
 
 for (const name of ['BTHG_JWT_SECRET', 'BTHG_HMAC_SECRET', 'STRIPE_WEBHOOK_SECRET', 'BTHG_STRIPE_WEBHOOK_SECRET',
   'STRIPE_SECRET_KEY', 'OPENAI_API_KEY']) process.env[name] = randomBytes(32).toString('hex');
@@ -15,7 +16,8 @@ Object.assign(process.env, {
   BTHG_DEV_SERVER: '1', BTHG_MEMBER_STORE: 'postgres', BTHG_AI_MODEL: 'local-test',
   BTHG_AI_PRICE_INPUT_PER_MTOK: '2.50', BTHG_AI_PRICE_OUTPUT_PER_MTOK: '11',
   BTHG_AI_PAYMENT_URL: 'https://buy.stripe.com/test_pack', BTHG_AI_PAYMENT_LINK_ID: 'plink_pack',
-  BTHG_AI_BUDGET_USD: '30', BTHG_AI_TOKEN_CAP: '250000', BTHG_AI_ALLOW_PREDICTIONS: '0',
+  BTHG_AI_BUDGET_USD: '30', BTHG_AI_ALLOW_PREDICTIONS: '0',
+  BTHG_AI_PRICE_ID: 'price_month', BTHG_AI_FEE_BPS: '300', BTHG_AI_FIXED_FEE_CENTS: '30', BTHG_AI_MAX_TAX_BPS: '1000',
 });
 
 const pg = new PGlite();
@@ -61,12 +63,11 @@ test('migration 004 runs with the production splitter and fractional rates use i
   assert.equal(dollars(-30000000n), '-30.000000');
 });
 
-test('the database checks both limits, holds once, and releases a crashed run without double settlement', async () => {
+test('the database checks dollars, holds once, and releases a crashed run without double settlement', async () => {
   const { id, credit } = await funded();
   const hold = (cost, tokens) => reserve(id, credit, 'video', 1, { cost, tokens });
   assert.ok(!await hold(30000001n, 1));
-  assert.ok(!await hold(1n, 250001));
-  const first = await hold(30000000n, 250000);
+  const first = await hold(30000000n, 500000);
   assert.ok(first);
   assert.ok(!await hold(1n, 1));
   await sql`UPDATE ai_credits SET reserved_at = NOW() - INTERVAL '121 seconds' WHERE id = ${credit}`;
@@ -165,7 +166,8 @@ test('the quoted hold is visible during a run, then only actual usage is charged
   assert.equal(request.store, false);
   assert.equal(request.prompt_cache_options.mode, 'explicit');
   assert.equal(response.body.allowance.dollarsLeft, '29.997406');
-  assert.equal(response.body.allowance.tokensLeft, 249299);
+  assert.equal(response.body.allowance.tokensUsed, 701);
+  assert.ok(!('tokensLeft' in response.body.allowance));
   const id = response.body.id;
   const [row] = await sql`SELECT * FROM ai_runs WHERE id = ${id}`;
   assert.equal(row.result_text, 'The rim is clear.');
@@ -181,19 +183,26 @@ test('the quoted hold is visible during a run, then only actual usage is charged
   for (const value of [process.env.OPENAI_API_KEY, request.model, prompts[0].instruction, frame]) assert.ok(!visible.includes(value));
 });
 
-test('either cap can block the cheapest prompt before any model call', async () => {
-  for (const dollarsShort of [true, false]) {
-    const u = await funded();
-    await sql`UPDATE ai_credits SET budget_micros = ${String(minimum.cost - (dollarsShort ? 1n : 0n))},
-      token_cap = ${minimum.tokens - (dollarsShort ? 0 : 1)} WHERE id = ${u.credit}`;
-    assert.equal((await run(u)).status, 402);
-  }
+test('usage above 250,000 tokens continues until the dollar limit', async () => {
+  const u = await funded();
+  await sql`UPDATE ai_credits SET tokens_used = 250000, spent_micros = 625000 WHERE id = ${u.credit}`;
+  const result = await run(u);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.allowance.tokensUsed, 250701);
+  assert.equal(result.body.allowance.dollarsLeft, '29.372406');
+  assert.equal(calls, 1);
+});
+
+test('insufficient dollars block the cheapest prompt before any model call', async () => {
+  const u = await funded();
+  await sql`UPDATE ai_credits SET budget_micros = ${String(minimum.cost - 1n)} WHERE id = ${u.credit}`;
+  assert.equal((await run(u)).status, 402);
   assert.equal(calls, 0);
 });
 
 test('simultaneous runs against one hold succeed exactly once and retire the small remainder', async () => {
   const u = await funded();
-  await sql`UPDATE ai_credits SET budget_micros = ${String(minimum.cost)}, token_cap = ${minimum.tokens} WHERE id = ${u.credit}`;
+  await sql`UPDATE ai_credits SET budget_micros = ${String(minimum.cost)} WHERE id = ${u.credit}`;
   setAIForTests(async () => { calls++; await new Promise(resolve => setTimeout(resolve, 40)); return answer(); });
   const responses = await Promise.all(Array.from({ length: 5 }, () => run(u)));
   assert.equal(responses.filter(r => r.status === 200).length, 1);
@@ -296,10 +305,43 @@ const { default: membership } = await import('../api/membership-webhook.js');
 const { default: legacy } = await import('../api/stripe-webhook.js');
 const { PAYMENT_LINK, TAG } = await import('../lib/members.js');
 
-function session(u) {
-  return { id: 'cs_' + u.id, payment_link: 'plink_pack', payment_intent: 'pi_' + u.id,
-    mode: 'payment', payment_status: 'paid', status: 'complete', amount_total: 10000, currency: 'usd',
+const invoices = new Map(), payments = new Map();
+const now = Math.floor(Date.now() / 1000);
+const month = 30 * 86400;
+const link = {
+  livemode: true, active: true, url: process.env.BTHG_AI_PAYMENT_URL, automatic_tax: { enabled: true },
+  line_items: { data: [{ quantity: 1, price: { id: 'price_month', currency: 'usd', tax_behavior: 'exclusive',
+    recurring: { interval: 'month', interval_count: 1 }, unit_amount: 10373 } }] },
+};
+setBillingForTests({
+  paymentLinks: { retrieve: async () => link },
+  invoices: { retrieve: async id => invoices.get(id) },
+  paymentIntents: { retrieve: async id => payments.get(id) },
+});
+
+function paidMonth(s, id, start, fee = 373) {
+  const intent = 'pi_' + id;
+  const invoice = {
+    id, customer: s.customer, currency: 'usd', status: 'paid', livemode: true, amount_remaining: 0,
+    amount_paid: 11411, total: 11411, total_excluding_tax: 10373,
+    billing_reason: id === s.invoice ? 'subscription_create' : 'subscription_cycle',
+    parent: { subscription_details: { subscription: s.subscription } },
+    lines: { data: [{ quantity: 1, pricing: { price_details: { price: 'price_month' } },
+      period: { start, end: start + month } }] },
+    payments: { data: [{ amount_paid: 11411, status: 'paid', payment: { payment_intent: intent } }] },
+  };
+  invoices.set(id, invoice);
+  payments.set(intent, { status: 'succeeded', currency: 'usd', amount_received: 11411,
+    latest_charge: { balance_transaction: { amount: 11411, fee, net: 11411 - fee, currency: 'usd' } } });
+  return invoice;
+}
+
+function session(u, start = now - 60) {
+  const s = { id: 'cs_' + u.id, payment_link: 'plink_pack', subscription: 'sub_' + u.id,
+    invoice: 'in_' + u.id, customer: 'cus_' + u.id, mode: 'subscription', payment_status: 'paid', status: 'complete',
     client_reference_id: u.id, customer_details: { email: u.email } };
+  paidMonth(s, s.invoice, start);
+  return s;
 }
 
 function deliver(object, type = 'checkout.session.completed', handler = membership, livemode = true) {
@@ -309,10 +351,10 @@ function deliver(object, type = 'checkout.session.completed', handler = membersh
   return call(handler, { raw: Buffer.from(payload), headers: { 'stripe-signature': signature } });
 }
 
-test('only a live paid pack grants once, records once and is revoked by a matching refund without a member store', async () => {
+test('a paid billing month grants and records once, then a matching refund revokes it without a member store', async () => {
   const u = await member(), s = session(u);
   assert.equal((await deliver(s, undefined, membership, false)).status, 200);
-  for (const diff of [{ payment_link: 'plink_else' }, { payment_status: 'unpaid' }, { mode: 'subscription' }]) {
+  for (const diff of [{ payment_link: 'plink_else' }, { payment_status: 'unpaid' }, { mode: 'payment' }]) {
     assert.equal((await deliver({ ...s, ...diff })).status, 200);
   }
   assert.ok(!await currentPack(u.id));
@@ -321,13 +363,16 @@ test('only a live paid pack grants once, records once and is revoked by a matchi
   const rows = await sql`SELECT * FROM ai_credits WHERE user_id = ${u.id}`;
   assert.equal(rows.length, 1);
   assert.equal(rows[0].source, 'stripe');
+  assert.equal(Number(rows[0].tax_cents), 1038);
+  assert.equal(Number(rows[0].fee_cents), 373);
+  assert.equal((await deliver(invoices.get(s.invoice), 'invoice.paid')).status, 200);
   assert.equal((await sql`SELECT * FROM site_events WHERE name = 'ai_purchase'`).length, 1);
   assert.equal((await sql`SELECT * FROM user_memberships WHERE user_id = ${u.id}`).length, 0);
   delete process.env.BTHG_MEMBER_STORE;
   try {
     assert.equal((await deliver({ payment_intent: 'pi_other', refunded: true }, 'charge.refunded')).status, 200);
     assert.ok(await currentPack(u.id));
-    assert.equal((await deliver({ payment_intent: s.payment_intent, refunded: true }, 'charge.refunded')).status, 200);
+    assert.equal((await deliver({ payment_intent: 'pi_' + s.invoice, refunded: true }, 'charge.refunded')).status, 200);
   } finally { process.env.BTHG_MEMBER_STORE = 'postgres'; }
   assert.equal((await deliver(s)).status, 200);
   assert.equal((await run(u)).status, 402);
@@ -378,6 +423,7 @@ test('all five admin actions require a separate token, report totals and omit an
   const before = (await admin('overview')).body;
   const granted = await admin('grant', { id: u.id });
   assert.equal(granted.status, 200);
+  assert.equal((await admin('grant', { id: u.id })).status, 409);
   assert.equal((await run(u)).status, 200);
   const paid = await member();
   assert.equal((await deliver(session(paid))).status, 200);
@@ -387,13 +433,15 @@ test('all five admin actions require a separate token, report totals and omit an
   assert.equal(overview.runs7, before.runs7 + 1);
   assert.equal(overview.runs30, before.runs30 + 1);
   assert.equal(overview.revenue, '100.000000');
+  assert.equal(overview.minimumMonthlyPrice, '103.730000');
+  assert.equal(overview.belowTarget, 0);
   const [total] = await sql`SELECT SUM(cost_micros) AS cost FROM ai_runs`;
   assert.equal(overview.margin, dollars(100000000n - BigInt(total.cost)));
   const users = (await admin('users')).body.users;
   const report = users.find(r => r.id === u.id);
   assert.equal(report.packsBought, 0);
   assert.equal(report.dollarsUsed, '0.002594');
-  assert.equal(report.tokensLeft, 249299);
+  assert.equal(report.tokensUsed, 701);
   assert.deepEqual(report.activeCredits, [granted.body.creditId]);
   const runs = (await admin('runs')).body.runs;
   assert.ok(runs.some(r => r.email === u.email && r.cost === '0.002594'));
@@ -413,7 +461,7 @@ test('an account is limited to six attempts per minute', async () => {
 
 test('provider overages are recorded and warned about without exposing content or overrunning the pack', async () => {
   const u = await funded(), warnings = [];
-  await sql`UPDATE ai_credits SET budget_micros = ${String(minimum.cost)}, token_cap = ${minimum.tokens} WHERE id = ${u.credit}`;
+  await sql`UPDATE ai_credits SET budget_micros = ${String(minimum.cost)} WHERE id = ${u.credit}`;
   const warn = console.warn;
   console.warn = (...args) => warnings.push(args);
   setAIForTests(() => ({ ...answer(), usage: { input_tokens: 3000, output_tokens: 380 } }));
@@ -421,7 +469,7 @@ test('provider overages are recorded and warned about without exposing content o
   assert.deepEqual(warnings, [['[ai] Usage exceeded reservation']]);
   const [pack] = await sql`SELECT * FROM ai_credits WHERE id = ${u.credit}`;
   assert.equal(BigInt(pack.spent_micros), minimum.cost);
-  assert.equal(Number(pack.tokens_used), minimum.tokens);
+  assert.equal(Number(pack.tokens_used), 3380);
   assert.equal((await get(u, 'history')).body.runs[0].costDollars, '0.011680');
 });
 
@@ -462,4 +510,93 @@ test('the HTTP adapter counts identical inputs before generation and blocks an o
   const failed = await run(u);
   assert.equal(failed.status, 502);
   assert.equal(failed.body.allowance.dollarsLeft, '29.997156');
+});
+
+test('checkout requires the configured monthly price, tax treatment and sufficient processing fee coverage', async () => {
+  const u = await member();
+  const price = link.line_items.data[0].price;
+  assert.equal(monthlyMinimum(), 10373);
+  assert.equal((await get(u, 'buy')).status, 302);
+  for (const change of [{ unit_amount: 10372 }, { currency: 'eur' }, { tax_behavior: 'inclusive' },
+    { id: 'price_different' }, { recurring: { interval: 'year', interval_count: 1 } }]) {
+    link.line_items.data[0].price = { ...price, ...change };
+    try { assert.equal((await get(u, 'buy')).status, 503); } finally { link.line_items.data[0].price = price; }
+  }
+  link.automatic_tax.enabled = false;
+  try { assert.equal((await get(u, 'status')).body.purchasable, false); } finally { link.automatic_tax.enabled = true; }
+  for (const key of ['BTHG_AI_FEE_BPS', 'BTHG_AI_FIXED_FEE_CENTS', 'BTHG_AI_MAX_TAX_BPS', 'BTHG_AI_PRICE_ID', 'STRIPE_SECRET_KEY']) {
+    const old = process.env[key];
+    delete process.env[key];
+    try { assert.equal((await get(u, 'buy')).status, 503); } finally { process.env[key] = old; }
+  }
+});
+
+test('renewal replaces expired dollars only on payment and cannot refill twice, even out of order', async () => {
+  const u = await member(), start = now - month - 120;
+  const s = session(u, start);
+  const first = invoices.get(s.invoice);
+  assert.equal((await deliver(first, 'invoice.paid')).status, 503);
+  assert.equal((await deliver(s)).status, 200);
+  const [expired] = await sql`SELECT * FROM ai_credits WHERE user_id = ${u.id}`;
+  await sql`UPDATE ai_credits SET spent_micros = 17000000 WHERE id = ${expired.id}`;
+  assert.ok(!await reserve(u.id, expired.id, 'video', 1, minimum));
+  assert.equal((await run(u)).status, 402);
+  const renewal = paidMonth(s, 'in_renew', start + month);
+  assert.equal((await deliver({ ...renewal, status: 'open' }, 'invoice.payment_failed')).status, 200);
+  assert.equal((await run(u)).status, 402);
+  assert.equal((await deliver(renewal, 'invoice.paid')).status, 200);
+  const status = (await get(u, 'status')).body;
+  assert.equal(status.allowance.dollarsLeft, '30.000000');
+  assert.equal(new Date(status.allowance.periodEnd).getTime(), (start + 2 * month) * 1000);
+  assert.equal(status.purchasable, false);
+  assert.equal((await get(u, 'buy')).status, 409);
+  const result = await run(u);
+  assert.equal(result.status, 200);
+  for (const inv of [renewal, first, renewal]) assert.equal((await deliver(inv, 'invoice.paid')).status, 200);
+  assert.equal((await get(u, 'status')).body.allowance.dollarsLeft, '29.997406');
+  assert.equal((await sql`SELECT * FROM ai_credits WHERE user_id = ${u.id}`).length, 2);
+  assert.equal((await deliver({ id: s.subscription, items: { data: [{ price: { id: 'price_month' } }] } },
+    'customer.subscription.deleted')).status, 200);
+  assert.equal((await get(u, 'buy')).status, 409);
+  assert.equal((await get(u, 'status')).body.allowance.dollarsLeft, '29.997406');
+  const afterCancellation = paidMonth(s, 'in_canceled', start + 2 * month);
+  assert.equal((await deliver(afterCancellation, 'invoice.paid')).status, 503);
+  assert.equal((await sql`SELECT * FROM ai_credits WHERE user_id = ${u.id}`).length, 2);
+});
+
+test('the dashboard counts actual net shortfalls without cutting the member allowance', async () => {
+  const u = await member(), s = session(u);
+  paidMonth(s, s.invoice, now - 60, 388);
+  const headers = { authorization: 'Bearer ' + await issueAdminToken() };
+  const overview = async () => (await call(account, { method: 'GET', action: 'admin-ai-overview', headers })).body;
+  const before = await overview();
+  assert.equal((await deliver(s)).status, 200);
+  const after = await overview();
+  assert.equal(after.belowTarget, before.belowTarget + 1);
+  const asMicros = d => BigInt(d.replace('.', ''));
+  assert.equal(asMicros(after.revenue) - asMicros(before.revenue), 99850000n);
+  assert.equal((await get(u, 'status')).body.allowance.dollarsLeft, '30.000000');
+});
+
+test('unsettled fees retry, account mismatches and refunded charges never grant extra credit', async () => {
+  const u = await member(), s = session(u);
+  const charge = payments.get('pi_' + s.invoice).latest_charge;
+  const txn = charge.balance_transaction;
+  charge.balance_transaction = null;
+  assert.equal((await deliver(s)).status, 503);
+  assert.ok(!await currentPack(u.id));
+  charge.balance_transaction = txn;
+  assert.equal((await deliver({ ...s, client_reference_id: (await member()).id })).status, 503);
+  charge.amount_refunded = 11411;
+  assert.equal((await deliver(s)).status, 200);
+  assert.ok(!await currentPack(u.id));
+});
+
+test('future billing months stay locked until their start time and cannot overlap the current month', async () => {
+  const u = await member(), s = session(u, now + 600);
+  assert.equal((await deliver(s)).status, 200);
+  assert.equal((await run(u)).status, 402);
+  const extra = paidMonth(s, 'in_overlap', now - 120);
+  assert.equal((await deliver(extra, 'invoice.paid')).status, 503);
+  assert.equal((await sql`SELECT * FROM ai_credits WHERE user_id = ${u.id}`).length, 1);
 });

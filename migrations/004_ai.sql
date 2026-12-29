@@ -1,12 +1,28 @@
--- Each purchase has its own limits. A hold belongs to exactly one run.
+-- Checkout binds an account to a subscription. Only paid invoices fund usage.
+CREATE TABLE IF NOT EXISTS ai_subscriptions (
+  id TEXT PRIMARY KEY,
+  stripe_session_id TEXT NOT NULL UNIQUE,
+  customer_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  ended_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ai_one_subscription ON ai_subscriptions(user_id) WHERE ended_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS ai_credits (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
-  stripe_session_id TEXT NOT NULL UNIQUE,
+  subscription_id TEXT REFERENCES ai_subscriptions(id),
+  stripe_invoice_id TEXT UNIQUE,
   stripe_payment_intent TEXT UNIQUE,
   purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  period_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  period_end TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '1 month',
+  gross_cents BIGINT NOT NULL DEFAULT 0,
+  tax_cents BIGINT NOT NULL DEFAULT 0,
+  fee_cents BIGINT NOT NULL DEFAULT 0,
+  UNIQUE (subscription_id, period_start),
+  CHECK (period_end > period_start),
   budget_micros BIGINT NOT NULL DEFAULT 30000000 CHECK (budget_micros > 0),
-  token_cap BIGINT NOT NULL DEFAULT 250000 CHECK (token_cap > 0),
   spent_micros BIGINT NOT NULL DEFAULT 0,
   reserved_micros BIGINT NOT NULL DEFAULT 0,
   tokens_used BIGINT NOT NULL DEFAULT 0,
@@ -16,9 +32,10 @@ CREATE TABLE IF NOT EXISTS ai_credits (
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','used_up','refunded')),
   source TEXT NOT NULL CHECK (source IN ('stripe','admin')),
   CHECK (spent_micros >= 0 AND reserved_micros >= 0 AND spent_micros + reserved_micros <= budget_micros),
-  CHECK (tokens_used >= 0 AND tokens_reserved >= 0 AND tokens_used + tokens_reserved <= token_cap)
+  CHECK (tokens_used >= 0 AND tokens_reserved >= 0)
 );
 CREATE INDEX IF NOT EXISTS ai_credits_user ON ai_credits(user_id, purchased_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS ai_one_support_month ON ai_credits(user_id) WHERE source = 'admin' AND status = 'active';
 
 CREATE TABLE IF NOT EXISTS ai_runs (
   id TEXT PRIMARY KEY,
