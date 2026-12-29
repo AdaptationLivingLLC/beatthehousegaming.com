@@ -27,6 +27,22 @@ export default async function handler(req, res) {
   // Very aggressive limit: 5 attempts per 15 minutes per IP
   if (!enforceRateLimit(req, res, `admin-login:${ip}`, 5, 15 * 60 * 1000)) return;
 
+  // The same limit kept in the database, so it holds across every server
+  // instance: 5 wrong tries per address, 60 from everywhere, per 15 minutes.
+  try {
+    const sql = getSql();
+    const [recent] = await sql`
+      SELECT COUNT(*) FILTER (WHERE ip_address = ${ip}::inet) AS mine, COUNT(*) AS everyone
+        FROM login_attempts
+       WHERE endpoint = 'admin' AND NOT success AND created_at > NOW() - INTERVAL '15 minutes'`;
+    if (Number(recent.mine) >= 5 || Number(recent.everyone) >= 60) {
+      res.setHeader('Retry-After', '900');
+      return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+    }
+  } catch (err) {
+    console.error('[admin-login] limit check failed:', err.message);
+  }
+
   try {
     const password = sanitizeString(req.body?.password || '', 500);
     if (!password) {

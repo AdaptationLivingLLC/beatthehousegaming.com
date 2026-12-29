@@ -3,6 +3,7 @@ import { members } from '../lib/member-store.js';
 import { enforceRateLimit } from '../lib/ratelimit.js';
 import { getClientIp } from '../lib/security.js';
 import { getUser, hasSubscription } from '../lib/accounts.js';
+import { record } from '../lib/analytics.js';
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
@@ -24,6 +25,7 @@ export default async function handler(req,res) {
     if (!user.email_verified_at) return go('/login.html?msg=check_email');
     if (await hasSubscription(user)) return go('/billing.html#existing');
     const query = new URLSearchParams({client_reference_id:user.id,locked_prefilled_email:user.email});
+    await record(req,'event','trial_start');
     return go(url+'?'+query);
   } catch (error) {
     console.error('[checkout] Account or membership unavailable',error.name);

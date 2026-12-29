@@ -211,7 +211,7 @@ test('migration 002 applies through the production migration splitter', async ()
     }
   }
   const tables = (await fresh.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`)).rows.map(r => r.table_name);
-  for (const name of ['users', 'user_identities', 'auth_tokens', 'user_memberships', 'user_data', 'member_records']) assert.ok(tables.includes(name), name);
+  for (const name of ['users', 'user_identities', 'auth_tokens', 'user_memberships', 'user_data', 'member_records', 'site_events']) assert.ok(tables.includes(name), name);
 });
 
 test('the owner email gets owner access only after the address is confirmed', async () => {
@@ -252,4 +252,154 @@ test('trial intent survives signup and verification, subscribers and database fa
   await pg.query('ALTER TABLE users RENAME TO unavailable_users');
   try { assert.equal(await check(), '/billing.html#unavailable'); }
   finally { await pg.query('ALTER TABLE unavailable_users RENAME TO users'); }
+});
+
+test('the admin portal opens only with the separate admin sign-in, never a customer login', async () => {
+  const { issueAdminToken } = await import('../lib/auth.js');
+  const { cookie } = await call(account, { action: 'login', form: { email: 'brandon@adaptationliving.com', password: 'owner password here' }, headers: { 'x-forwarded-for': '198.51.100.21' } });
+  assert.ok(cookie);
+  // The owner's own customer session is refused, for reads and for changes.
+  for (const action of ['admin-overview', 'admin-analytics', 'admin-users', 'admin-keys', 'admin-leads'])
+    assert.equal((await call(account, { method: 'GET', action, cookie })).status, 401, action);
+  assert.equal((await call(account, { action: 'admin-key-create', body: { days: 30 }, cookie })).status, 401);
+  assert.equal((await call(account, { method: 'GET', action: 'admin-overview', headers: { authorization: 'Bearer not-a-token' } })).status, 401);
+  // A customer session token is not an admin token either.
+  assert.equal((await call(account, { method: 'GET', action: 'admin-overview', headers: { authorization: 'Bearer ' + decodeURIComponent(cookie.split('=')[1]) } })).status, 401);
+
+  const admin = { authorization: 'Bearer ' + await issueAdminToken() };
+  const overview = await call(account, { method: 'GET', action: 'admin-overview', headers: admin });
+  assert.equal(overview.status, 200); assert.ok(overview.body.users >= 2);
+
+  const list = (await call(account, { method: 'GET', action: 'admin-users', headers: admin, query: { q: 'player@' } })).body.users;
+  assert.equal(list.length, 1);
+  const player = list[0];
+  assert.equal(JSON.stringify(list).includes('scrypt'), false);
+  const login = async () => (await call(account, { action: 'login', form: { email: 'player@example.com', password }, headers: { 'x-forwarded-for': '198.51.100.22' } })).cookie;
+  const session = await login();
+  await pg.query(`DELETE FROM user_memberships WHERE user_id = $1`, [player.id]);
+  assert.equal((await call(appCode, { body: { account: true }, cookie: session })).status, 403);
+
+  // Free access opens the app; removing it closes it again.
+  assert.equal((await call(account, { action: 'admin-user', headers: admin, body: { id: player.id, op: 'comp', days: 30, note: 'friend' } })).status, 200);
+  assert.equal((await call(appCode, { body: { account: true }, cookie: session })).status, 200);
+  assert.equal((await call(account, { method: 'GET', action: 'me', cookie: session })).body.access.state, 'comp');
+  assert.equal((await call(account, { action: 'admin-user', headers: admin, body: { id: player.id, op: 'uncomp' } })).status, 200);
+  assert.equal((await call(appCode, { body: { account: true }, cookie: session })).status, 403);
+  assert.equal((await call(account, { action: 'admin-user', headers: admin, body: { id: player.id, op: 'comp', days: 99999 } })).status, 400);
+  assert.equal((await call(account, { action: 'admin-user', headers: admin, body: { id: 'u_nope', op: 'uncomp' } })).status, 400);
+
+  // Sign out everywhere ends the session that was open.
+  assert.equal((await call(account, { action: 'admin-user', headers: admin, body: { id: player.id, op: 'signout' } })).status, 200);
+  assert.equal((await call(account, { method: 'GET', action: 'me', cookie: session })).body.user, null);
+
+  // Keys: the key text is shown once, listed without it, and can be revoked.
+  const made = await call(account, { action: 'admin-key-create', headers: admin, body: { days: 7, email: 'gift@example.com' } });
+  assert.equal(made.status, 200); assert.ok(made.body.key.length > 20);
+  assert.equal((await call(account, { action: 'admin-key-create', headers: admin, body: { days: 5 } })).status, 400);
+  const keys = (await call(account, { method: 'GET', action: 'admin-keys', headers: admin })).body.keys;
+  assert.equal(keys[0].email, 'gift@example.com'); assert.equal(keys[0].status, 'unused');
+  assert.equal(JSON.stringify(keys).includes(made.body.key), false);
+  assert.equal((await call(account, { action: 'admin-key-revoke', headers: admin, body: { jti: keys[0].jti } })).status, 200);
+  assert.equal((await call(account, { method: 'GET', action: 'admin-keys', headers: admin })).body.keys[0].status, 'revoked');
+
+  await pg.query(`INSERT INTO leads (source, email, name, message) VALUES ('contact', 'lead@example.com', 'Lee', 'Call me')`);
+  assert.equal((await call(account, { method: 'GET', action: 'admin-leads', headers: admin })).body.leads[0].email, 'lead@example.com');
+});
+
+test('site analytics count page views and milestones, skip bots, and report every section', async () => {
+  const { issueAdminToken } = await import('../lib/auth.js');
+  const admin = { authorization: 'Bearer ' + await issueAdminToken() };
+  await pg.query('DELETE FROM site_events');
+  const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const hit = (body, ua, ip, extra = {}) => call(account, { action: 'hit', body, headers: { 'user-agent': ua, 'x-forwarded-for': ip, 'x-vercel-ip-country': 'US', 'sec-fetch-site': 'same-origin', ...extra } });
+  assert.equal((await hit({ p: '/', r: 'https://www.google.com/search?q=x', s: '' }, chrome, '198.51.100.40')).status, 204);
+  await hit({ p: '/index.html', r: '', s: 'newsletter' }, chrome, '198.51.100.40');
+  await hit({ p: '/billing.html', r: 'https://beatthehousegaming.com/', s: '' }, iphone, '198.51.100.41', { 'x-vercel-ip-country': 'CA' });
+  await hit({ p: '/', r: '' }, 'Googlebot/2.1 (+http://www.google.com/bot.html)', '198.51.100.42');   // bot: ignored
+  await hit({ p: 'javascript:alert(1)' }, chrome, '198.51.100.43');                                    // not a path: ignored
+  await hit({ p: '/<script>' }, chrome, '198.51.100.43');
+  // The customer's cookie or a cross-site page cannot read the reports.
+  assert.equal((await call(account, { method: 'GET', action: 'admin-analytics' })).status, 401);
+
+  const a = (await call(account, { method: 'GET', action: 'admin-analytics', headers: admin, query: { days: '30' } })).body;
+  assert.equal(a.views, 3); assert.equal(a.visitors, 2);
+  assert.deepEqual(a.pages.map(p => [p.label, p.n]), [['/', 2], ['/billing.html', 1]]);
+  assert.deepEqual(a.referrers.find(r => r.label === 'google.com').n, 1);
+  assert.equal(a.referrers.find(r => r.label === 'Direct / typed in').n, 2);   // own-site referrer counts as direct
+  assert.deepEqual(a.sources, [{ label: 'newsletter', n: 1, visitors: 1 }]);
+  assert.equal(a.countries.find(c => c.label === 'US').n, 2);
+  assert.equal(a.devices.find(d => d.label === 'Phone').n, 1);
+  assert.equal(a.browsers.find(b => b.label === 'Chrome').n, 2);
+  assert.equal(a.daily.reduce((n, d) => n + d.n, 0), 3);
+  assert.equal(JSON.stringify(await pg.query('SELECT * FROM site_events')).includes('198.51.100'), false);   // no IP stored
+
+  const detail = async (dim, value) => (await call(account, { method: 'GET', action: 'admin-analytics-detail', headers: admin, query: { dim, value, days: '30' } }));
+  assert.equal((await detail('page', '/')).body.total, 2);
+  assert.equal((await detail('referrer', 'Direct / typed in')).body.total, 2);
+  assert.equal((await detail('referrer', 'google.com')).body.recent[0].name, '/');
+  assert.equal((await detail('source', 'newsletter')).body.total, 1);
+  assert.equal((await detail('country', 'CA')).body.pages[0].label, '/billing.html');
+  assert.equal((await detail('device', 'Phone')).body.total, 1);
+  assert.equal((await detail('browser', 'Chrome')).body.total, 2);
+  assert.equal((await detail('day', a.daily[0].day)).body.total, a.daily[0].n);
+  assert.equal((await detail('nonsense', 'x')).status, 400);
+
+  // Milestones: a sign-in and a completed checkout show in the funnel.
+  await call(account, { action: 'login', form: { email: 'player@example.com', password }, headers: { 'user-agent': chrome, 'x-forwarded-for': '198.51.100.44' } });
+  const { recordSystem } = await import('../lib/analytics.js');
+  await recordSystem('membership_linked');
+  const events = (await call(account, { method: 'GET', action: 'admin-analytics', headers: admin })).body.events;
+  assert.equal(events.find(e => e.label === 'login').n, 1);
+  assert.equal(events.find(e => e.label === 'membership_linked').n, 1);
+  assert.equal((await detail('event', 'login')).body.total, 1);
+});
+
+test('the old lifetime-key webhook gives a key only for a paid one-time purchase', async () => {
+  const { default: Stripe } = await import('stripe');
+  process.env.STRIPE_SECRET_KEY = 'sk_test_not_real'; process.env.STRIPE_WEBHOOK_SECRET = 'whsec_legacy_test';
+  process.env.BTHG_AI_PAYMENT_LINK_ID = 'plink_ai_pack';
+  const { default: legacy } = await import('../api/stripe-webhook.js');
+  const send = async (object) => {
+    const payload = JSON.stringify({ id: 'evt_' + object.id, object: 'event', type: 'checkout.session.completed', data: { object } });
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret: 'whsec_legacy_test' });
+    const res = { statusCode: 200, body: null, setHeader() {}, status(c) { this.statusCode = c; return this; }, json(d) { this.body = d; return this; }, end() { return this; } };
+    const req = { method: 'POST', headers: { 'stripe-signature': signature }, async *[Symbol.asyncIterator]() { yield Buffer.from(payload); } };
+    await legacy(req, res);
+    return res;
+  };
+  const keysFor = async (id) => (await pg.query('SELECT 1 FROM access_keys WHERE stripe_session_id = $1', [id])).rows.length;
+  const base = { customer_details: { email: 'buyer@example.com' }, amount_total: 4479, currency: 'usd' };
+  const before = mail.length;
+  // Membership trial sign-up, account checkout, the AI pack and an unpaid session: no key, no email.
+  for (const s of [
+    { id: 'cs_sub', mode: 'subscription', payment_status: 'no_payment_required' },
+    { id: 'cs_sub_paid', mode: 'subscription', payment_status: 'paid' },
+    { id: 'cs_acct', mode: 'payment', payment_status: 'paid', client_reference_id: 'u_' + 'a'.repeat(24) },
+    { id: 'cs_ai', mode: 'payment', payment_status: 'paid', payment_link: 'plink_ai_pack' },
+    { id: 'cs_unpaid', mode: 'payment', payment_status: 'unpaid' },
+  ]) {
+    const r = await send({ ...base, ...s });
+    assert.equal(r.statusCode, 200, s.id); assert.equal(r.body.handled, false, s.id); assert.equal(await keysFor(s.id), 0, s.id);
+  }
+  assert.equal(mail.length, before);
+  // The lifetime product itself still works, once.
+  assert.equal((await send({ ...base, id: 'cs_life', mode: 'payment', payment_status: 'paid', payment_link: 'plink_lifetime' })).body.handled, 'key_issued');
+  assert.equal((await send({ ...base, id: 'cs_life', mode: 'payment', payment_status: 'paid', payment_link: 'plink_lifetime' })).body.handled, 'duplicate');
+  assert.equal(await keysFor('cs_life'), 1);
+});
+
+test('admin sign-in locks after 5 wrong passwords, and the lock is kept in the database', async () => {
+  const { default: adminLogin } = await import('../api/admin/login.js');
+  const { hashPassword } = await import('../lib/security.js');
+  process.env.BTHG_ADMIN_PASSWORD_HASH = hashPassword('the admin password');
+  await pg.query(`DELETE FROM login_attempts WHERE endpoint = 'admin'`);
+  const attempt = (pw, ip) => call(adminLogin, { body: { password: pw }, headers: { 'x-forwarded-for': ip } });
+  assert.ok((await attempt('the admin password', '198.51.100.60')).body.token);
+  for (let i = 0; i < 5; i++) assert.equal((await attempt('wrong ' + i, '198.51.100.61')).status, 401);
+  // Simulate a fresh server instance: the in-memory counter is gone, the database still refuses.
+  assert.equal((await pg.query(`SELECT COUNT(*) AS n FROM login_attempts WHERE endpoint = 'admin' AND NOT success`)).rows[0].n >= 5, true);
+  await pg.query(`UPDATE login_attempts SET ip_address = '198.51.100.62' WHERE endpoint = 'admin' AND NOT success`);
+  assert.equal((await attempt('the admin password', '198.51.100.62')).status, 429);   // right password, still locked
+  assert.ok((await attempt('the admin password', '198.51.100.63')).body.token);        // another address is not locked out
 });

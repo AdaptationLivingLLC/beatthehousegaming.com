@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { applyEvent } from '../lib/members.js';
 import { members, memberStoreKind } from '../lib/member-store.js';
 import { linkCheckoutToUser } from '../lib/accounts.js';
+import { recordSystem } from '../lib/analytics.js';
 
 export const config = { api:{bodyParser:false} };
 
@@ -31,7 +32,7 @@ export default async function handler(req,res) {
     // Both writes are idempotent. Let Stripe retry a transient account DB
     // failure, even if the buyer closed the tab before the return redirect.
     if (handled && ['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)) {
-      await linkCheckoutToUser(event.data.object);
+      if (await linkCheckoutToUser(event.data.object)) await recordSystem('membership_linked');
     }
     return res.status(200).json({received:true});
   } catch (error) {
