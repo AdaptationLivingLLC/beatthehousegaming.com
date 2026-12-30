@@ -855,6 +855,7 @@
             number: num,
             timestamp: Date.now(),
             machineId: BTHG._currentMachineId || 'default',
+            casino: BTHG._currentCasino || '',
           });
         }
 

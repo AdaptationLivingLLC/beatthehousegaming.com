@@ -282,7 +282,7 @@
   }
 
   // ---- game data: spins, series and calibrations players saved to their accounts ----
-  var KINDS = [['spins', 'Spins'], ['completed_series', 'Finished series'], ['calibrations', 'Calibrations']];
+  var KINDS = [['spins', 'Spins'], ['completed_series', 'Finished series'], ['calibrations', 'Calibrations'], ['machines', 'Table profiles']];
   function pocket(n) { return String(n) === '37' ? '00' : String(n); }   // the app stores 00 as 37
   function clock(ms) { return ms ? when(new Date(ms).toISOString()) : 'No time saved'; }
   // Fetches every page of one kind of record, then saves it as a file on this device.
@@ -342,7 +342,7 @@
           card('Download everything', h('div', null, downloads('', 'all'),
             h('p', { class: 'ad-note', text: 'Each file holds every record of that kind from every player, with the account id (no email address), the table id and the time on the player\'s device. The files open in any spreadsheet or analysis tool that reads JSON.' }))),
           card('Players (' + d.list.length + ')', rows),
-          h('p', { class: 'ad-note', text: 'Only data from signed-in accounts reaches the server. A table is identified by the id the player\'s device gave it; table names and casino names stay on the device, except the casino name saved with a calibration.' })
+          h('p', { class: 'ad-note', text: 'Only data from signed-in accounts reaches the server. A table is listed under the name the player typed for it. Casino names and table profiles (limits and wheel layout) are saved from the day this section went live; older spins carry the table name only.' })
         ];
       });
     },
@@ -563,9 +563,16 @@
         var cals = d.calibrations.length ? table(['When', 'Kind', 'Casino', 'Readings'], d.calibrations.map(function(x) {
           return [clock(x.at), x.type || '-', x.casino || '-', Object.keys(x.facts).map(function(k) { return k + ' ' + x.facts[k]; }).join(' · ') || '-'];
         })) : h('p', { class: 'ad-empty', text: 'No calibrations saved for this table.' });
+        var p = d.profile;
+        var about = facts([
+          ['Casino', d.casino || (p && p.casino) || 'Not saved'],
+          p ? ['Table limits', '$' + p.minUnit + ' to $' + p.maxUnit + ' per unit'] : null,
+          p ? ['Wheel layout', (p.verifiedLayout ? 'Checked by the player' : 'Standard American layout, not checked') + (p.wheelLayout.length ? ': ' + p.wheelLayout.map(pocket).join(' ') : '')] : ['Table profile', 'Not saved to the account yet']
+        ]);
         return [
           head(d.machine === 'default' ? 'No table chosen (default)' : 'Table ' + d.machine, d.email + ' · ' + fmt(d.total) + ' spins saved',
             h('button', { type: 'button', class: 'ad-btn', text: 'All of this player\'s tables', onclick: function() { go('data', 'player', d.id); } })),
+          card('About this table', about),
           card('How often each number hit', hitRows),
           card('Latest spins (' + Math.min(300, d.spins.length) + ' of ' + fmt(d.total) + ')', spins),
           card('Finished series (latest ' + d.series.length + ')', series),

@@ -417,7 +417,8 @@ test('admin game data: counts, per-table detail and paged download of what playe
     { store: 'completed_series', uid: 's1', mod: 5000, data: { machineId: 'm_one', timestamp: 1700000900000, endType: 'manual', spinHistory: [5, 37, 12] } },
     { store: 'calibrations', uid: 'c1', mod: 5000, data: { machineId: 'm_one', casino: 'Test Casino', type: 'rpm', timestamp: 1700000100000, data: { ballRPM: 120.5, cv: 0.02, nested: { a: 1 } } } },
     { store: 'kv', uid: 'settings', mod: 5000, data: { value: '{}' } },
-  ])).body.written, 4);
+    { store: 'machines', uid: 'm_abc1', mod: 5000, data: { id: 'm_abc1', name: 'm_one', casino: 'Test Casino', minUnit: 1, maxUnit: 500, verifiedLayout: true, wheelLayout: [37, 27, 10] } },
+  ])).body.written, 5);
   await pg.query(`UPDATE users SET role = 'user' WHERE email = 'player@example.com'`);
   const player = (await pg.query(`SELECT id FROM users WHERE email = 'player@example.com'`)).rows[0];
 
@@ -442,6 +443,9 @@ test('admin game data: counts, per-table detail and paged download of what playe
   assert.equal(one.hits.reduce((n, x) => n + x.hits, 0), 99);
   assert.equal(one.spins[0].at, 1700000000000 + 99 * 50000);                                    // newest first
   assert.deepEqual(one.series[0].spins, ['5', '37', '12']);
+  assert.equal(one.casino, 'Test Casino');
+  assert.deepEqual([one.profile.maxUnit, one.profile.verifiedLayout, one.profile.wheelLayout[0]], ['500', true, '37']);
+  assert.equal((await get('admin-data-export', { store: 'machines', id: player.id })).body.records[0].name, 'm_one');
   assert.deepEqual(one.calibrations[0].facts, { ballRPM: '120.5', cv: '0.02' });
 
   // Enough extra spins that the download needs more than one page.

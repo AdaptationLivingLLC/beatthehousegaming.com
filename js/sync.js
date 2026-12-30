@@ -245,6 +245,19 @@
           outgoing.push({ store: 'kv', uid: key, mod: known.mod, deleted: false, data: { value }, _kv: key });
         }
       }
+      // Table profiles (name, casino, limits, wheel layout) are copied up
+      // to the account one way. They are never changed on this device by
+      // a sync; other devices ignore them.
+      const profileState = ls.get('machines', {});
+      let profiles = [];
+      try { profiles = JSON.parse(localStorage.getItem('bthg_machines')) || []; } catch (e) { profiles = []; }
+      for (const profile of Array.isArray(profiles) ? profiles : []) {
+        if (!profile || typeof profile.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(profile.id)) continue;
+        const raw = JSON.stringify(profile);
+        const sig = raw.length + ':' + signature(profile);
+        if (profileState[profile.id] === sig) continue;
+        outgoing.push({ store: 'machines', uid: profile.id, mod: Date.now(), deleted: false, data: profile, _profile: sig });
+      }
       const tombs = ls.get('tombs', []);
 
       // 2. Download what other devices saved, before uploading, so a
@@ -260,7 +273,7 @@
 
       // 3. Upload local changes and deletions.
       const queue = tombs.map(t => ({ store: t.store, uid: t.uid, mod: t.mod, deleted: true }))
-        .concat(outgoing.filter(o => o._kv || (local[o.store].get(o.uid) === o._row && o._row.mod === o.mod)));
+        .concat(outgoing.filter(o => o._kv || o._profile || (local[o.store].get(o.uid) === o._row && o._row.mod === o.mod)));
       for (let i = 0; i < queue.length; i += PUSH_BATCH) {
         const batch = queue.slice(i, i + PUSH_BATCH);
         await api('sync-push', { records: batch.map(r => ({ store: r.store, uid: r.uid, mod: r.mod, deleted: r.deleted, data: r.data })) });
@@ -269,6 +282,7 @@
         for (const sent of batch) {
           if (sent._row) { sent._row._synced = sent.mod; (rowsByStore[sent.store] = rowsByStore[sent.store] || []).push(sent._row); }
           if (sent._kv) kvState[sent._kv].synced = sent.mod;
+          if (sent._profile) profileState[sent.uid] = sent._profile;
         }
         // Re-read each row inside the transaction and mark it only if it
         // is still exactly what was uploaded. A row the app changed
@@ -294,6 +308,7 @@
         ls.set('tombs', ls.get('tombs', []).filter(t => !sent.has(t.store + '/' + t.uid)));
       }
       ls.set('kv', kvState);
+      ls.set('machines', profileState);
     } finally {
       // The connection is shared with the app; it stays open.
     }

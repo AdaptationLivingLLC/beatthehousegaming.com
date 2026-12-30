@@ -40,7 +40,7 @@ import {
 import { enabledProviders, beginSignIn, completeSignIn } from '../lib/oauth.js';
 import { adminAction } from '../lib/admin.js';
 
-const SYNC_STORES = new Set(['spins', 'completed_series', 'calibrations', 'kv']);
+const SYNC_STORES = new Set(['spins', 'completed_series', 'calibrations', 'kv', 'machines']);
 const MAX_PUSH = 200;
 const MAX_RECORD_BYTES = 256 * 1024;
 const PULL_PAGE = 500;
