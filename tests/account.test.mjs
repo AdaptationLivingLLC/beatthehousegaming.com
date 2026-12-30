@@ -403,3 +403,65 @@ test('admin sign-in locks after 5 wrong passwords, and the lock is kept in the d
   assert.equal((await attempt('the admin password', '198.51.100.62')).status, 429);   // right password, still locked
   assert.ok((await attempt('the admin password', '198.51.100.63')).body.token);        // another address is not locked out
 });
+
+test('admin game data: counts, per-table detail and paged download of what players saved', async () => {
+  const { issueAdminToken } = await import('../lib/auth.js');
+  await pg.query(`UPDATE users SET role = 'owner' WHERE email = 'player@example.com'`);
+  const { cookie } = await call(account, { action: 'login', form: { email: 'player@example.com', password } });
+  const push = (records) => call(account, { action: 'sync-push', body: { records }, cookie });
+  const spins = [];
+  for (let i = 0; i < 120; i++) spins.push({ store: 'spins', uid: 'g' + i, mod: 5000 + i, data: { number: i % 3 === 0 ? 37 : 17, timestamp: 1700000000000 + i * 50000, machineId: i < 100 ? 'm_one' : 'm_two' } });
+  assert.equal((await push(spins)).body.written, 120);
+  assert.equal((await push([
+    { store: 'spins', uid: 'g0', mod: 9000, deleted: true },
+    { store: 'completed_series', uid: 's1', mod: 5000, data: { machineId: 'm_one', timestamp: 1700000900000, endType: 'manual', spinHistory: [5, 37, 12] } },
+    { store: 'calibrations', uid: 'c1', mod: 5000, data: { machineId: 'm_one', casino: 'Test Casino', type: 'rpm', timestamp: 1700000100000, data: { ballRPM: 120.5, cv: 0.02, nested: { a: 1 } } } },
+    { store: 'kv', uid: 'settings', mod: 5000, data: { value: '{}' } },
+  ])).body.written, 4);
+  await pg.query(`UPDATE users SET role = 'user' WHERE email = 'player@example.com'`);
+  const player = (await pg.query(`SELECT id FROM users WHERE email = 'player@example.com'`)).rows[0];
+
+  // Never without the admin sign-in.
+  for (const action of ['admin-data', 'admin-data-player', 'admin-data-table', 'admin-data-export'])
+    assert.equal((await call(account, { method: 'GET', action, cookie, query: { id: player.id, store: 'spins', machine: 'm_one' } })).status, 401);
+
+  const admin = { authorization: 'Bearer ' + await issueAdminToken() };
+  const get = (action, query) => call(account, { method: 'GET', action, headers: admin, query });
+  const all = (await get('admin-data')).body;
+  const mine = all.list.find(p => p.id === player.id);
+  assert.deepEqual([mine.spins, mine.series, mine.calibrations, mine.tables], [119, 1, 1, 2]);   // the deleted spin and settings are not counted
+  assert.ok(all.spins >= 119 && all.players >= 1);
+
+  const tables = (await get('admin-data-player', { id: player.id })).body.tables;
+  assert.deepEqual(tables.map(t => [t.machine, t.spins]).sort(), [['m_one', 99], ['m_two', 20]]);
+  assert.equal(tables.find(t => t.machine === 'm_one').casino, 'Test Casino');
+  assert.equal((await get('admin-data-player', { id: 'u_nope' })).status, 400);
+
+  const one = (await get('admin-data-table', { id: player.id, machine: 'm_one' })).body;
+  assert.equal(one.total, 99);
+  assert.equal(one.hits.reduce((n, x) => n + x.hits, 0), 99);
+  assert.equal(one.spins[0].at, 1700000000000 + 99 * 50000);                                    // newest first
+  assert.deepEqual(one.series[0].spins, ['5', '37', '12']);
+  assert.deepEqual(one.calibrations[0].facts, { ballRPM: '120.5', cv: '0.02' });
+
+  // Enough extra spins that the download needs more than one page.
+  await pg.query(`UPDATE users SET role = 'owner' WHERE email = 'player@example.com'`);
+  for (let b = 0; b < 3; b++) await push(Array.from({ length: 150 }, (_, i) => ({ store: 'spins', uid: 'x' + b + '_' + i, mod: 6000, data: { number: 4, timestamp: 1, machineId: 'm_three' } })));
+  await pg.query(`UPDATE users SET role = 'user' WHERE email = 'player@example.com'`);
+
+  // Download pages through everything once, in order, with no email address.
+  let after = '0', got = [], pages = 0;
+  for (;;) {
+    const r = (await get('admin-data-export', { store: 'spins', id: player.id, after })).body;
+    got = got.concat(r.records); pages++;
+    if (!r.more || !r.records.length) break;
+    after = r.cursor;
+  }
+  assert.equal(got.length, 569);
+  assert.equal(new Set(got.map(r => r.uid)).size, 569);
+  assert.ok(pages >= 2);
+  assert.ok(!JSON.stringify(got).includes('player@example.com'));
+  assert.equal(got[0].account, player.id);
+  assert.equal((await get('admin-data-export', { store: 'kv' })).status, 400);
+  assert.equal((await get('admin-data-export', { store: 'spins', after: '1; drop table users' })).body.records.length >= 119, true);
+});

@@ -15,7 +15,7 @@
   var SECTIONS = [
     ['overview', 'Overview'], ['traffic', 'Traffic'], ['pages', 'Pages'], ['sources', 'Sources'],
     ['countries', 'Countries'], ['devices', 'Devices'], ['funnel', 'Sign-up funnel'],
-    ['members', 'Members'], ['keys', 'Access keys'], ['leads', 'Leads']
+    ['members', 'Members'], ['data', 'Game data'], ['keys', 'Access keys'], ['leads', 'Leads']
   ];
   var EVENT_NAMES = {
     signup: 'Started sign-up', email_confirmed: 'Confirmed email', trial_start: 'Went to checkout',
@@ -84,6 +84,7 @@
   function summary() { return cached('ov', function() { return api('admin-overview'); }); }
   function users(q) { return cached('us:' + (q || ''), function() { return api('admin-users', q ? { q: q } : {}); }); }
   function keys() { return cached('ky', function() { return api('admin-keys'); }); }
+  function gameData() { return cached('gd', function() { return api('admin-data'); }); }
   function leads() { return cached('ld', function() { return api('admin-leads'); }); }
 
   // ---- sign-in ----
@@ -280,8 +281,71 @@
     });
   }
 
+  // ---- game data: spins, series and calibrations players saved to their accounts ----
+  var KINDS = [['spins', 'Spins'], ['completed_series', 'Finished series'], ['calibrations', 'Calibrations']];
+  function pocket(n) { return String(n) === '37' ? '00' : String(n); }   // the app stores 00 as 37
+  function clock(ms) { return ms ? when(new Date(ms).toISOString()) : 'No time saved'; }
+  // Fetches every page of one kind of record, then saves it as a file on this device.
+  function download(store, id, button, name) {
+    var all = [], was = button.textContent;
+    button.disabled = true;
+    function page(after) {
+      var params = { store: store, after: after };
+      if (id) params.id = id;
+      return api('admin-data-export', params).then(function(r) {
+        all = all.concat(r.records);
+        button.textContent = 'Getting ' + fmt(all.length) + '…';
+        return r.more && r.records.length ? page(r.cursor) : null;
+      });
+    }
+    page('0').then(function() {
+      if (!all.length) { button.textContent = 'Nothing to download yet'; return; }
+      var url = URL.createObjectURL(new Blob([JSON.stringify(all, null, 1)], { type: 'application/json' }));
+      var a = h('a', { href: url, download: 'bthg-' + name + '-' + new Date().toISOString().slice(0, 10) + '.json' });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
+      button.textContent = 'Saved ' + fmt(all.length) + ' records';
+    }).catch(function(e) {
+      if (e.message !== 'signed-out') button.textContent = 'Download failed. Try again.';
+    }).then(function() { button.disabled = false; setTimeout(function() { button.textContent = was; }, 4000); });
+  }
+  function downloads(id, tag) {
+    return h('div', { class: 'ad-actions' }, KINDS.map(function(k) {
+      return h('button', { type: 'button', class: 'ad-btn', text: 'Download ' + k[1].toLowerCase(), onclick: function(e) {
+        download(k[0], id, e.currentTarget, (tag ? tag + '-' : '') + k[0].replace('completed_', ''));
+      } });
+    }));
+  }
+  function table(headers, rows) {
+    return h('div', { class: 'ad-table-wrap' }, h('table', { class: 'ad-table' },
+      h('thead', null, h('tr', null, headers.map(function(t) { return h('th', { text: t }); }))),
+      h('tbody', null, rows.map(function(r) { return h('tr', null, r.map(function(c) { return h('td', null, c); })); }))));
+  }
+
   // ---- sections ----
   var VIEWS = {
+    data: function() {
+      return gameData().then(function(d) {
+        var rows = d.list.length ? h('div', { class: 'ad-rows' }, d.list.map(function(p) {
+          return h('button', { type: 'button', class: 'ad-row', title: 'Open game data for ' + p.email, onclick: function() { go('data', 'player', p.id); } },
+            h('span', { class: 'ad-row-main' }, p.email, h('small', { text: fmt(p.tables) + (p.tables === 1 ? ' table' : ' tables') + ' · last saved ' + when(p.latest) })),
+            h('span', { class: 'ad-row-side' }, h('b', { text: fmt(p.spins) }), ' spins · ' + fmt(p.series) + ' series · ' + fmt(p.calibrations) + ' calibrations'));
+        })) : h('p', { class: 'ad-empty', text: 'No player has saved game data to an account yet.' });
+        return [
+          head('Game data', 'Spins, finished series and calibrations that signed-in players saved to their accounts. Select a player to open their tables.'),
+          h('div', { class: 'ad-tiles' },
+            tile('Spins', fmt(d.spins), 'Every number recorded'),
+            tile('Finished series', fmt(d.series), 'Full spin sequences'),
+            tile('Calibrations', fmt(d.calibrations), 'Wheel and ball timing'),
+            tile('Players with data', fmt(d.players), fmt(d.tables) + ' tables between them'),
+            tile('Saved in 7 days', fmt(d.thisWeek), d.latest ? 'Latest ' + when(d.latest) : 'Nothing saved yet')),
+          card('Download everything', h('div', null, downloads('', 'all'),
+            h('p', { class: 'ad-note', text: 'Each file holds every record of that kind from every player, with the account id (no email address), the table id and the time on the player\'s device. The files open in any spreadsheet or analysis tool that reads JSON.' }))),
+          card('Players (' + d.list.length + ')', rows),
+          h('p', { class: 'ad-note', text: 'Only data from signed-in accounts reaches the server. A table is identified by the id the player\'s device gave it; table names and casino names stay on the device, except the casino name saved with a calibration.' })
+        ];
+      });
+    },
     overview: function() {
       return Promise.all([summary(), analytics()]).then(function(r) {
         var s = r[0], a = r[1];
@@ -464,6 +528,52 @@
     };
   }
   var DETAILS = {
+    player: function(id) {
+      return api('admin-data-player', { id: id }).then(function(d) {
+        var rows = d.tables.length ? h('div', { class: 'ad-rows' }, d.tables.map(function(m) {
+          return h('button', { type: 'button', class: 'ad-row', title: 'Open this table', onclick: function() { go('data', 'table', d.id + '~' + m.machine); } },
+            h('span', { class: 'ad-row-main' }, m.machine === 'default' ? 'No table chosen (default)' : 'Table ' + m.machine,
+              h('small', { text: (m.casino ? m.casino + ' · ' : '') + 'last saved ' + when(m.latest) })),
+            h('span', { class: 'ad-row-side' }, h('b', { text: fmt(m.spins) }), ' spins · ' + fmt(m.series) + ' series · ' + fmt(m.calibrations) + ' calibrations'));
+        })) : h('p', { class: 'ad-empty', text: 'This account has not saved any game data.' });
+        return [
+          head(d.email, 'Game data saved to this account, one row per table.',
+            h('button', { type: 'button', class: 'ad-btn', text: 'Open account', onclick: function() { go('members', 'member', d.id); } })),
+          card('Tables (' + d.tables.length + ')', rows),
+          card('Download this player', downloads(d.id, 'player'))
+        ];
+      });
+    },
+    table: function(value) {
+      var cut = value.indexOf('~');
+      return api('admin-data-table', { id: value.slice(0, cut), machine: value.slice(cut + 1) }).then(function(d) {
+        var max = d.hits.length ? d.hits[0].hits : 1;
+        var hitRows = d.hits.length ? h('div', { class: 'ad-rows' }, d.hits.map(function(x) {
+          return h('div', { class: 'ad-row is-static' },
+            h('span', { class: 'ad-row-main', text: 'Number ' + pocket(x.number) }),
+            h('span', { class: 'ad-row-side' }, h('b', { text: fmt(x.hits) }), ' hits · ' + (x.hits / d.total * 100).toFixed(1) + '%'),
+            h('span', { class: 'ad-row-bar', style: 'width:' + Math.max(1, Math.round(x.hits / max * 100)) + '%' }));
+        })) : h('p', { class: 'ad-empty', text: 'No spins saved for this table.' });
+        var spins = d.spins.length ? table(['When (this device\'s time zone)', 'Number', 'Entered'], d.spins.slice(0, 300).map(function(x) {
+          return [clock(x.at), pocket(x.number), x.realTime ? 'Live' : 'Typed in afterwards'];
+        })) : h('p', { class: 'ad-empty', text: 'No spins saved for this table.' });
+        var series = d.series.length ? table(['Ended', 'Spins', 'How it ended', 'Numbers in order'], d.series.map(function(x) {
+          return [clock(x.at), fmt(x.spins.length), x.endType || '-', x.spins.map(pocket).join(' ')];
+        })) : h('p', { class: 'ad-empty', text: 'No finished series saved for this table.' });
+        var cals = d.calibrations.length ? table(['When', 'Kind', 'Casino', 'Readings'], d.calibrations.map(function(x) {
+          return [clock(x.at), x.type || '-', x.casino || '-', Object.keys(x.facts).map(function(k) { return k + ' ' + x.facts[k]; }).join(' · ') || '-'];
+        })) : h('p', { class: 'ad-empty', text: 'No calibrations saved for this table.' });
+        return [
+          head(d.machine === 'default' ? 'No table chosen (default)' : 'Table ' + d.machine, d.email + ' · ' + fmt(d.total) + ' spins saved',
+            h('button', { type: 'button', class: 'ad-btn', text: 'All of this player\'s tables', onclick: function() { go('data', 'player', d.id); } })),
+          card('How often each number hit', hitRows),
+          card('Latest spins (' + Math.min(300, d.spins.length) + ' of ' + fmt(d.total) + ')', spins),
+          card('Finished series (latest ' + d.series.length + ')', series),
+          card('Calibrations (latest ' + d.calibrations.length + ')', cals),
+          h('p', { class: 'ad-note', text: 'The lists show the most recent records. The downloads on the player page and the Game data page hold everything.' })
+        ];
+      });
+    },
     page: analyticsDetail('page', 'Page'), referrer: analyticsDetail('referrer', 'Source'), source: analyticsDetail('source', 'Campaign'),
     country: analyticsDetail('country', 'Country'), device: analyticsDetail('device', 'Device'), browser: analyticsDetail('browser', 'Browser'),
     event: analyticsDetail('event', 'Step'), day: analyticsDetail('day', 'Day'),
@@ -490,7 +600,7 @@
             ['Email confirmed', u.confirmed ? 'Yes' : 'No'],
             ['Signs in with', u.methods.length ? u.methods.join(', ') : 'Nothing set up yet'],
             ['Paid membership', u.hasMembership ? 'Linked to this account' : 'None linked'],
-            ['Saved records', fmt(u.records) + ' (tables, spins, settings synced to the account)'],
+            ['Saved records', h('button', { type: 'button', class: 'ad-btn', text: fmt(u.records) + ' · open game data', onclick: function() { go('data', 'player', u.id); } })],
             compOn ? ['Free access', (new Date(u.compUntil).getFullYear() > 2900 ? 'No end date' : 'Until ' + when(u.compUntil)) + (u.compNote ? ' · ' + u.compNote : '')] : null
           ])),
           card('Free access', h('div', null, compForm, compOn ? h('div', { class: 'ad-actions' },
